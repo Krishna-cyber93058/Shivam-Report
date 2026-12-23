@@ -13,7 +13,7 @@ import {
 } from '../utils/referenceRanges';
 import './ReportPreview.css';
 
-const MARGIN_STORAGE_KEY = 'accuprobe_letterhead_margins_v1';
+const MARGIN_STORAGE_KEY = 'accuprobe_letterhead_margins_cm_v1';
 
 function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaffLogin }) {
   const reportId = useMemo(() => ensureReportId(data), [data]);
@@ -21,6 +21,8 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
   const ranges = useMemo(() => getRangesForGender(gender), [gender]);
 
   const [compactMode, setCompactMode] = useState(true);
+  const [showSignature, setShowSignature] = useState(true);
+  const [withHeader, setWithHeader] = useState(() => Boolean(isPublicView));
 
   const [margins, setMargins] = useState(() => {
     try {
@@ -28,18 +30,19 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
       if (saved) {
         const parsed = JSON.parse(saved);
         return {
-          topIn: Number(parsed.topIn) || 1.2,
-          bottomIn: Number(parsed.bottomIn) || 0.5,
+          topCm: parsed.topCm !== undefined ? Number(parsed.topCm) : 2.6,
+          bottomCm: parsed.bottomCm !== undefined ? Number(parsed.bottomCm) : 3.6,
         };
       }
     } catch {
       // ignore
     }
-    return { topIn: 1.2, bottomIn: 0.5 };
+    return { topCm: 2.6, bottomCm: 3.6 };
   });
 
   const updateMargin = (key, val) => {
-    const num = Math.max(0, Math.min(4, parseFloat(val) || 0));
+    const parsed = parseFloat(val);
+    const num = isNaN(parsed) ? 0 : Math.max(0, Math.min(8, parsed));
     setMargins((prev) => {
       const next = { ...prev, [key]: num };
       try {
@@ -705,8 +708,8 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
 
   // Smart Department-Wise Paging (fewer pages, no split tests, no blank overflow)
   const maxUnitsPerPage = Math.max(
-    14,
-    Math.round(24 - (margins.topIn - 1.2) * 3 - (margins.bottomIn - 0.5) * 3)
+    12,
+    Math.round(21 - (margins.topCm - 2.6) * 1.3 - (margins.bottomCm - 3.6) * 1.3)
   );
 
   const testPages = [];
@@ -792,16 +795,16 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
       {!isPublicView && (
         <div className="no-print letterhead-controls-bar">
           <div className="margin-inputs-row">
-            <span><strong>Letterhead Spacing (in):</strong></span>
+            <span><strong>Letterhead Spacing (cm):</strong></span>
             <label className="margin-control-item">
               Top:
               <input
                 type="number"
                 step="0.1"
                 min="0"
-                max="3.5"
-                value={margins.topIn}
-                onChange={(e) => updateMargin('topIn', e.target.value)}
+                max="8"
+                value={margins.topCm}
+                onChange={(e) => updateMargin('topCm', e.target.value)}
               />
             </label>
             <label className="margin-control-item">
@@ -810,13 +813,27 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
                 type="number"
                 step="0.1"
                 min="0"
-                max="3.5"
-                value={margins.bottomIn}
-                onChange={(e) => updateMargin('bottomIn', e.target.value)}
+                max="8"
+                value={margins.bottomCm}
+                onChange={(e) => updateMargin('bottomCm', e.target.value)}
               />
             </label>
           </div>
           <div className="layout-mode-group">
+            <button
+              type="button"
+              className={`layout-mode-btn ${!withHeader ? 'active' : ''}`}
+              onClick={() => setWithHeader(false)}
+            >
+              Without Header
+            </button>
+            <button
+              type="button"
+              className={`layout-mode-btn ${withHeader ? 'active' : ''}`}
+              onClick={() => setWithHeader(true)}
+            >
+              With Header
+            </button>
             <button
               type="button"
               className={`layout-mode-btn ${compactMode ? 'active' : ''}`}
@@ -831,6 +848,13 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
             >
               1 Test / Page
             </button>
+            <button
+              type="button"
+              className={`layout-mode-btn ${showSignature ? 'active' : ''}`}
+              onClick={() => setShowSignature((prev) => !prev)}
+            >
+              {showSignature ? 'Sign: ON' : 'Sign: OFF'}
+            </button>
           </div>
         </div>
       )}
@@ -842,13 +866,90 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
           return (
             <div
               key={pageSection.key}
-              className={`report-page ${!isLastPage ? 'report-page-break' : ''}`}
+              className={`report-page ${withHeader ? 'with-letterhead' : ''} ${!isLastPage ? 'report-page-break' : ''}`}
             >
-              <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0 }}>
+              {withHeader && (
+                <div className="report-watermark" aria-hidden="true">
+                  <svg viewBox="0 0 240 240" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <circle cx="120" cy="120" r="106" stroke="#64748b" strokeWidth="4" strokeOpacity="0.45" />
+                    <circle cx="120" cy="120" r="92" stroke="#64748b" strokeWidth="1.5" strokeDasharray="6 6" strokeOpacity="0.4" />
+                    {/* Microscope Watermark Silhouette */}
+                    <g fill="#475569" stroke="#475569" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="106" y="42" width="22" height="58" rx="4" transform="rotate(24 117 71)" />
+                      <rect x="122" y="34" width="16" height="10" rx="2" transform="rotate(24 130 39)" />
+                      <rect x="92" y="96" width="14" height="14" rx="2" transform="rotate(24 99 103)" />
+                      <path d="M126 78 C164 90, 170 144, 134 166" fill="none" strokeWidth="11" />
+                      <rect x="74" y="136" width="54" height="7" rx="3" />
+                      <path d="M88 152 Q104 164 120 152" fill="none" strokeWidth="4" />
+                      <rect x="64" y="172" width="112" height="14" rx="6" />
+                      <rect x="76" y="164" width="88" height="9" rx="4" />
+                    </g>
+                  </svg>
+                </div>
+              )}
+
+              <table className="report-main-table" style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0 }}>
                 <thead style={{ display: 'table-header-group' }}>
                   <tr>
                     <th colSpan="4" style={{ padding: 0, fontWeight: 'normal' }}>
-                      <div style={{ height: `${margins.topIn}in` }} className="print-only"></div>
+                      {withHeader ? (
+                        <div className="swastik-header-band">
+                          <div className="swastik-header-inner">
+                            <div className="swastik-header-left">
+                              <svg className="swastik-seal-svg" viewBox="0 0 100 100" aria-label="Swastik Pathology Seal">
+                                <defs>
+                                  <path id={`topArc-${index}`} d="M 17,50 A 33,33 0 1,1 83,50" />
+                                  <path id={`botArc-${index}`} d="M 15,52 A 35,35 0 0,0 85,52" />
+                                </defs>
+                                <circle cx="50" cy="50" r="47" fill="#8b1821" />
+                                <circle cx="50" cy="50" r="44" fill="none" stroke="#ffffff" strokeWidth="1.2" strokeOpacity="0.85" />
+                                <circle cx="50" cy="50" r="27" fill="none" stroke="#ffffff" strokeWidth="1.8" />
+                                <circle cx="15" cy="50" r="1.4" fill="#ffffff" />
+                                <circle cx="85" cy="50" r="1.4" fill="#ffffff" />
+                                <text fill="#ffffff" fontSize="8.3" fontWeight="bold" letterSpacing="0.5">
+                                  <textPath href={`#topArc-${index}`} startOffset="50%" textAnchor="middle">
+                                    Swastik Pathology
+                                  </textPath>
+                                </text>
+                                <text fill="#ffffff" fontSize="8.6" fontWeight="bold" letterSpacing="0.9">
+                                  <textPath href={`#botArc-${index}`} startOffset="50%" textAnchor="middle">
+                                    Lucknow
+                                  </textPath>
+                                </text>
+                                {/* Inner interlocking emblem + bold S matching physical seal */}
+                                <circle cx="50" cy="50" r="22" fill="#ffffff" />
+                                <path
+                                  d="M50 30 A20 20 0 0 1 68 43 L59 43 A11 11 0 0 0 39 45 C39 51, 61 50, 61 58 A11 11 0 0 1 40 57 L32 57 A20 20 0 0 0 50 70 A20 20 0 0 0 70 50 A20 20 0 0 0 50 30 Z"
+                                  fill="#8b1821"
+                                  opacity="0.14"
+                                />
+                                <path
+                                  d="M36 42 C36 33, 64 33, 64 41 L57 41 C57 38, 43 38, 43 42 C43 47, 64 46, 64 56 C64 66, 36 66, 36 57 L43 57 C43 61, 57 61, 57 56 C57 51, 36 52, 36 42 Z"
+                                  fill="#8b1821"
+                                />
+                                <path
+                                  d="M33 49 A17 17 0 0 1 58 34 M67 51 A17 17 0 0 1 42 66"
+                                  fill="none"
+                                  stroke="#8b1821"
+                                  strokeWidth="2.8"
+                                  strokeLinecap="round"
+                                />
+                              </svg>
+                              <div className="swastik-title-block">
+                                <div className="swastik-reg-no">REG. NO.: RMEE2342460</div>
+                                <div className="swastik-brand-name">Swastik Pathology</div>
+                              </div>
+                            </div>
+                            <div className="swastik-header-right">
+                              <div><strong>Add.:</strong> Jankipuram, Near Tedi Pulia,</div>
+                              <div>Lucknow, Pin - 226021</div>
+                              <div><strong>Mob.:</strong> 9696249510</div>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div style={{ height: `${margins.topCm}cm` }} className="print-only"></div>
+                      )}
                       <div className="patient-info-box">
                         <table style={{ width: '100%', fontSize: 'inherit', borderCollapse: 'collapse', borderSpacing: 0 }}>
                           <tbody>
@@ -905,7 +1006,7 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
 
                   {isLastPage && (
                     <tr className="report-end-row">
-                      <td colSpan="4" style={{ paddingTop: '4px' }}>
+                      <td colSpan="4" style={{ paddingTop: '6px' }}>
                         <div className="report-end-section">
                           <div className="report-end-marker">*** END OF REPORT ***</div>
                         </div>
@@ -913,13 +1014,69 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
                     </tr>
                   )}
                 </tbody>
-
-                <tfoot style={{ display: 'table-footer-group' }}>
-                  <tr>
-                    <td colSpan="4" style={{ height: `${margins.bottomIn}in` }}></td>
-                  </tr>
-                </tfoot>
               </table>
+
+              {showSignature && (
+                <div className="doctor-sign-footer">
+                  <div className="doctor-sign-box">
+                    <svg
+                      className="doctor-sign-svg"
+                      viewBox="0 0 210 72"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                      aria-label="Doctor S Signature"
+                    >
+                      <path
+                        d="M72 19 C92 7, 108 16, 86 29 C65 41, 34 33, 28 24 C23 16, 46 8, 72 16 C92 22, 74 44, 46 53 C28 59, 21 53, 35 46 C50 38, 78 43, 92 41 C100 40, 104 34, 108 38 C111 41, 117 34, 122 39 C126 42, 133 36, 138 39 C143 42, 152 37, 160 36"
+                        stroke="#143b78"
+                        strokeWidth="2.35"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      <path
+                        d="M75 18 C89 15, 76 34, 52 47"
+                        stroke="#143b78"
+                        strokeWidth="2.9"
+                        strokeLinecap="round"
+                        opacity="0.85"
+                      />
+                      <path
+                        d="M36 60 C68 57, 108 54, 144 53"
+                        stroke="#143b78"
+                        strokeWidth="1.45"
+                        strokeLinecap="round"
+                        opacity="0.9"
+                      />
+                      <circle cx="171" cy="38" r="1.9" fill="#143b78" />
+                    </svg>
+                  </div>
+                </div>
+              )}
+
+              {withHeader ? (
+                <div className="swastik-footer-band" style={{ flexShrink: 0 }}>
+                  <div className="swastik-footer-inner">
+                    <div className="swastik-footer-left">
+                      - Not For Medico Legal Purpose -
+                    </div>
+                    <div className="swastik-footer-right">
+                      <div className="swastik-facilities-ribbon">Facilities</div>
+                      <div className="swastik-facilities-list">
+                        <div>Pathology (Computerized), Hormonal Assay</div>
+                        <div>Allergy Testing Histopathology, E.c.g.</div>
+                        <div>Round &apos;o&apos; Clock Service Available</div>
+                        <div>Bedside Sample Collection Facility Available</div>
+                        <div>24 Hour Service</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  className="print-only print-bottom-spacer"
+                  style={{ height: `${margins.bottomCm}cm`, flexShrink: 0 }}
+                />
+              )}
             </div>
           );
         })}

@@ -118,6 +118,8 @@
 }
 
 .report-page {
+  position: relative;
+  overflow: hidden;
   background-color: white;
   padding: 40px;
   border: 1px solid #cbd5e1;
@@ -125,6 +127,30 @@
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
   font-family: Arial, sans-serif;
   color: #1e293b;
+}
+
+.report-main-table,
+.doctor-sign-footer,
+.swastik-footer-band {
+  position: relative;
+  z-index: 1;
+}
+
+.report-watermark {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.report-watermark svg {
+  width: 280px;
+  height: 280px;
+  opacity: 0.08;
+  filter: blur(0.8px);
 }
 
 .patient-info-box {
@@ -253,6 +279,132 @@
   text-align: center;
 }
 
+/* Doctor Ink-Pen Signature Footer (bottom-right below report end) */
+.doctor-sign-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  margin-top: 26px;
+  padding-top: 8px;
+}
+
+.doctor-sign-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.doctor-sign-svg {
+  width: 126px;
+  height: 38px;
+  display: block;
+}
+
+/* Swastik Pathology Optional Letterhead Header & Footer */
+.swastik-header-band {
+  margin: -40px -40px 14px -40px;
+  padding: 12px 26px 10px;
+  background: linear-gradient(180deg, #dceaf0 0%, #ebf3f7 72%, #f8fbfc 100%);
+  border-bottom: 2px solid #8b1821;
+}
+
+.swastik-header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.swastik-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.swastik-seal-svg {
+  width: 62px;
+  height: 62px;
+  flex-shrink: 0;
+}
+
+.swastik-title-block {
+  text-align: left;
+}
+
+.swastik-reg-no {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #111827;
+  letter-spacing: 0.4px;
+  margin-bottom: 2px;
+}
+
+.swastik-brand-name {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 27px;
+  font-weight: 700;
+  color: #8b1821;
+  line-height: 1.05;
+  letter-spacing: 0.2px;
+}
+
+.swastik-header-right {
+  border-left: 1.5px solid #1e293b;
+  padding-left: 12px;
+  text-align: right;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #111827;
+  line-height: 1.4;
+  flex-shrink: 0;
+}
+
+.swastik-footer-band {
+  margin: 10px -40px -40px -40px;
+  padding: 16px 26px 14px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, #e5f0f5 55%, #d6e7ef 100%);
+}
+
+.swastik-footer-inner {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.swastik-footer-left {
+  font-size: 11px;
+  font-weight: 700;
+  color: #111827;
+  padding-bottom: 2px;
+}
+
+.swastik-footer-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+}
+
+.swastik-facilities-ribbon {
+  background: #8b1821;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 16px 3px 22px;
+  margin-bottom: 5px;
+  clip-path: polygon(10% 0%, 100% 0%, 100% 100%, 0% 100%);
+  letter-spacing: 0.4px;
+}
+
+.swastik-facilities-list {
+  font-size: 10px;
+  font-weight: 600;
+  color: #111827;
+  line-height: 1.35;
+}
+
 /* Mobile screen responsiveness (does not affect print!) */
 @media screen and (max-width: 768px) {
   .preview-container {
@@ -307,6 +459,52 @@
   .test-group-title {
     font-size: 12.5px;
   }
+
+  .swastik-header-band {
+    margin: -16px -12px 10px -12px;
+    padding: 10px 12px 8px;
+  }
+
+  .swastik-header-inner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .swastik-seal-svg {
+    width: 46px;
+    height: 46px;
+  }
+
+  .swastik-brand-name {
+    font-size: 19px;
+  }
+
+  .swastik-header-right {
+    border-left: none;
+    border-top: 1px solid #64748b;
+    padding-left: 0;
+    padding-top: 5px;
+    text-align: left;
+    width: 100%;
+    font-size: 10.5px;
+  }
+
+  .swastik-footer-band {
+    margin: 10px -12px -16px -12px;
+    padding: 14px 12px 12px;
+  }
+
+  .swastik-footer-inner {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .swastik-footer-right {
+    align-items: flex-start;
+    text-align: left;
+  }
 }
 
 /* Print specific rules */
@@ -335,13 +533,92 @@
   }
 
   .report-page {
+    position: relative !important;
+    display: flex !important;
+    flex-direction: column !important;
+    height: 29.3cm !important;
+    min-height: 29.3cm !important;
+    max-height: 29.3cm !important;
+    overflow: hidden !important;
     border: none !important;
     border-radius: 0 !important;
     box-shadow: none !important;
-    padding: 0 0.5in !important;
+    padding: 0 1.2cm !important;
     width: 100% !important;
     max-width: 100% !important;
     margin: 0 !important;
+    box-sizing: border-box !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  .report-watermark svg {
+    width: 260px !important;
+    height: 260px !important;
+    opacity: 0.08 !important;
+    filter: blur(0.8px) !important;
+  }
+
+  .swastik-header-band {
+    margin: 0 -1.2cm 6px -1.2cm !important;
+    padding: 0.22cm 1.1cm 0.18cm !important;
+    min-height: 2.3cm !important;
+    box-sizing: border-box !important;
+    flex-shrink: 0 !important;
+  }
+
+  .swastik-seal-svg {
+    width: 54px !important;
+    height: 54px !important;
+  }
+
+  .swastik-brand-name {
+    font-size: 21pt !important;
+  }
+
+  .swastik-reg-no {
+    font-size: 8.2pt !important;
+  }
+
+  .swastik-header-right {
+    font-size: 8.8pt !important;
+    line-height: 1.32 !important;
+  }
+
+  .swastik-footer-band {
+    margin: 0 -1.2cm !important;
+    padding: 0.3cm 1.1cm 0.28cm !important;
+    min-height: 3.05cm !important;
+    box-sizing: border-box !important;
+    flex-shrink: 0 !important;
+  }
+
+  .swastik-footer-left {
+    font-size: 9pt !important;
+  }
+
+  .swastik-facilities-ribbon {
+    font-size: 10pt !important;
+  }
+
+  .swastik-facilities-list {
+    font-size: 8.2pt !important;
+    line-height: 1.28 !important;
+  }
+
+  .doctor-sign-footer {
+    margin-top: auto !important;
+    padding-top: 3px !important;
+    padding-bottom: 0.18cm !important;
+    justify-content: flex-end !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+    flex-shrink: 0 !important;
+  }
+
+  .doctor-sign-svg {
+    width: 118px !important;
+    height: 34px !important;
   }
 
   .report-page-break {
@@ -355,8 +632,9 @@
   }
 
   .report-row td {
-    font-size: 10.2pt !important;
-    padding: 2px 0 !important;
+    font-size: 9.4pt !important;
+    padding: 1.5px 0 !important;
+    line-height: 1.25 !important;
   }
 
   .report-row {
@@ -365,20 +643,20 @@
   }
 
   .results-header th {
-    font-size: 11pt !important;
-    padding: 5px 0 !important;
+    font-size: 10pt !important;
+    padding: 3.5px 0 !important;
   }
 
   .patient-info-box {
-    font-size: 10pt !important;
-    padding: 7px 10px !important;
-    margin-bottom: 8px !important;
+    font-size: 9.4pt !important;
+    padding: 5px 9px !important;
+    margin-bottom: 5px !important;
   }
 
   .department-title {
-    font-size: 13pt !important;
-    margin-top: 6px !important;
-    margin-bottom: 4px !important;
+    font-size: 12pt !important;
+    margin-top: 4px !important;
+    margin-bottom: 2px !important;
     page-break-after: avoid;
     break-after: avoid;
     page-break-inside: avoid;
@@ -386,8 +664,8 @@
   }
 
   .test-group-title {
-    font-size: 11pt !important;
-    margin-top: 6px !important;
+    font-size: 10.4pt !important;
+    margin-top: 4px !important;
     page-break-after: avoid;
     break-after: avoid;
     page-break-inside: avoid;
@@ -395,16 +673,16 @@
   }
 
   .test-method-line {
-    font-size: 8.8pt !important;
-    margin-bottom: 3px !important;
+    font-size: 8.2pt !important;
+    margin-bottom: 2px !important;
     page-break-after: avoid;
     break-after: avoid;
   }
 
   .test-group-subtitle {
-    font-size: 10pt !important;
-    margin-top: 4px !important;
-    margin-bottom: 2px !important;
+    font-size: 9.3pt !important;
+    margin-top: 2.5px !important;
+    margin-bottom: 1.5px !important;
     page-break-after: avoid;
     break-after: avoid;
     page-break-inside: avoid;
