@@ -8,7 +8,7 @@
   justify-content: space-between;
   gap: 1rem;
   flex-wrap: wrap;
-  margin-bottom: 1.5rem;
+  margin-bottom: 1.25rem;
   padding-bottom: 1rem;
   border-bottom: 1px solid var(--border-soft);
 }
@@ -23,6 +23,29 @@
   margin-bottom: 0;
   font-size: 0.85rem;
   color: var(--text-muted);
+}
+
+.report-form-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.draft-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.65rem 0.9rem;
+  margin-bottom: 1.1rem;
+  border-radius: 0.65rem;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  font-size: 0.82rem;
+  color: #1e3a8a;
+  font-weight: 600;
 }
 
 .form-section {
@@ -120,11 +143,52 @@
   flex-direction: column;
 }
 
+.label-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  margin-bottom: 0.3rem;
+}
+
 .form-group-grid label {
   font-size: 0.84rem;
-  margin-bottom: 0.3rem;
+  margin-bottom: 0;
   color: var(--text-dark);
   font-weight: 600;
+}
+
+.status-mini-pill {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.status-mini-pill.normal {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.status-mini-pill.high,
+.status-mini-pill.low {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.status-mini-pill.typo {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.form-control.input-typo {
+  border-color: #ef4444;
+  background-color: #fef2f2;
+}
+
+.form-control.input-flagged {
+  border-color: #f59e0b;
 }
 
 .input-with-unit {
@@ -151,6 +215,37 @@
   white-space: nowrap;
 }
 
+.dmy-hint {
+  font-size: 0.72rem;
+  color: #0f766e;
+  font-weight: 600;
+  margin-top: 0.25rem;
+}
+
+.gender-toggle-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.gender-pill-btn {
+  flex: 1;
+  min-height: 44px;
+  border: 1.5px solid var(--border-color);
+  border-radius: 0.5rem;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.gender-pill-btn.active {
+  background: #eff6ff;
+  border-color: var(--primary-color);
+  color: #1d4ed8;
+}
+
 .subsection-heading {
   margin-top: 1.25rem;
   margin-bottom: 0.75rem;
@@ -159,6 +254,28 @@
   color: #334155;
   padding-bottom: 0.35rem;
   border-bottom: 1px dashed var(--border-color);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.dlc-total-pill {
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+}
+
+.dlc-total-pill.ok {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.dlc-total-pill.warn {
+  background: #fee2e2;
+  color: #b91c1c;
 }
 
 .submit-bar {

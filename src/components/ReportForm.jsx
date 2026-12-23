@@ -1,9 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { calculateIndices } from '../utils/calculations';
+import { detectGender, formatDateDMY, getFieldStatus, getRangesForGender } from '../utils/referenceRanges';
+import { getReportHistory } from '../utils/reportSharing';
 import './ReportForm.css';
 
+const DRAFT_STORAGE_KEY = 'accuprobe_form_draft_v1';
+
 const TEST_OPTIONS = [
-  // Existing 10 panels (unchanged)
+  // Existing 10 panels
   { key: 'haematology', label: 'Complete Blood Count (CBC)' },
   { key: 'hba1c', label: 'HbA1c (Glycated hemoglobin)' },
   { key: 'fastingSugar', label: 'Glucose (Fasting & PP)' },
@@ -15,7 +19,7 @@ const TEST_OPTIONS = [
   { key: 'ironPanel', label: 'Iron Panel Basic' },
   { key: 'kidneyPanel', label: 'Kidney Panel-2 (KFT)' },
 
-  // New 15 tests from diagnostic list
+  // 15 diagnostic tests
   { key: 'freeThyroid', label: 'Free Thyroid (Free T3, FT4, TSH)' },
   { key: 'urineRm', label: 'Urine R/M (Routine & Microscopy)' },
   { key: 'urineCulture', label: 'Urine C/S (Culture & Sensitivity)' },
@@ -38,49 +42,62 @@ const EMPTY_SELECTED_TESTS = TEST_OPTIONS.reduce((acc, item) => {
   return acc;
 }, {});
 
-function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
-  const today = new Date().toISOString().split('T')[0];
+function suggestNextLabNo() {
+  try {
+    const history = getReportHistory();
+    let maxNum = 9;
+    for (const item of history) {
+      const m = String(item.labNo || '').match(/LAB-?(\d+)/i);
+      if (m) {
+        const parsed = parseInt(m[1], 10);
+        if (!isNaN(parsed) && parsed > maxNum) maxNum = parsed;
+      }
+    }
+    return `LAB${String(maxNum + 1).padStart(3, '0')}`;
+  } catch {
+    return 'LAB010';
+  }
+}
 
-  const [testSearch, setTestSearch] = useState('');
-
-  const [formData, setFormData] = useState({
-    // Patient Details
-    patientName: '', ageGender: '', referedBy: 'SELF', barcodeNo: '', labNo: '',
+function buildDefaultFormData(today) {
+  return {
+    patientName: '', ageGender: '', gender: 'M', patientPhone: '',
+    referedBy: 'SELF', barcodeNo: '', labNo: suggestNextLabNo(),
     reportDate: today, sampleRecDate: today, sampleCollDate: today, regDate: today,
 
-    // Haematology (Existing)
+    // Haematology
     haemoglobin: '', tlc: '', rbc: '', hct: '', mcv: '', mch: '', mchc: '',
     polymorphs: '', lymphocytes: '', eosinophils: '', monocytes: '', basophils: '',
     absNeutrophil: '', absLymphocyte: '', absEosinophil: '', absMonocyte: '', absBasophil: '',
     plateletCount: '', mpv: '', pdw: '', pct: '', rdwCv: '', rdwSd: '',
     mentzerIndex: '', rdwi: '', greenKingIndex: '', nlr: '', lmr: '', plr: '',
 
-    // Biochemistry - Diabetes (Existing)
+    // Diabetes
     hba1c: '', averageGlucose: '', fastingSugar: '', sugarPp: '', sugarRandom: '',
 
-    // Lipid Profile (Existing)
+    // Lipid Profile
     cholesterol: '', triglyceride: '', hdl: '', ldl: '', vldl: '',
     ldlHdlRatio: '', hdlLdlRatio: '', cholHdlRatio: '', nonHdlCholesterol: '',
 
-    // Liver Panel (Existing)
+    // Liver Panel
     totalBilirubin: '', directBilirubin: '', indirectBilirubin: '',
     sgot: '', sgpt: '', alkPhosphatase: '', tProtein: '', albumin: '', globulin: '',
     agRatio: '', gammaGt: '', sgotSgptRatio: '',
 
-    // Thyroid (Existing)
+    // Thyroid
     t3: '', t4: '', tsh: '',
 
-    // Iron Panel (Existing)
+    // Iron Panel
     iron: '', tibc: '', uibc: '', transferrinSat: '',
 
-    // Kidney Panel (Existing)
+    // Kidney Panel
     bloodUrea: '', creatinine: '', uricAcid: '', sodium: '', potassium: '', chloride: '',
     calcium: '', phosphorus: '', bun: '', bunCreatinineRatio: '', ureaCreatinineRatio: '', egfr: '',
 
-    // New #25: Free Thyroid
+    // Free Thyroid
     freeT3: '', freeT4: '', freeTsh: '',
 
-    // New #11: Urine R/M
+    // Urine R/M
     urineColour: 'Pale Yellow', urineAppearance: 'Clear', urineSpGravity: '1.015', urinePh: '6.0',
     urineProtein: 'Negative', urineGlucose: 'Negative', urineKetone: 'Negative',
     urineBlood: 'Negative', urineBilirubin: 'Negative', urineUrobilinogen: 'Normal',
@@ -88,13 +105,10 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
     urinePusCells: '', urineRbc: '', urineEpithelial: '',
     urineCasts: 'None Seen', urineCrystals: 'None Seen', urineBacteria: 'None Seen',
 
-    // New #12 & #13: Vitamins
-    vitaminD: '', vitaminB12: '',
+    // Vitamins & Cardiac
+    vitaminD: '', vitaminB12: '', troponinT: '', troponinI: '',
 
-    // New #14 & #15: Cardiac Troponins
-    troponinT: '', troponinI: '',
-
-    // New #16: Urine C/S (Culture)
+    // Urine C/S
     urineCultureSpecimen: 'Clean Catch Mid-stream Urine',
     urineCultureGrowth: 'No Growth after 48 hrs incubation at 37°C',
     urineCultureOrganism: 'Nil',
@@ -103,28 +117,66 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
     urineCultureResistant: '',
     urineCultureIntermediate: '',
 
-    // New #17: MP Card Test
+    // MP, Typhoid, Dengue, Hormones, Viral
     mpPf: 'Negative', mpPv: 'Negative',
-
-    // New #18: Typhoid (Widal / Typhidot)
     widalO: '< 1:20', widalH: '< 1:20', widalAh: '< 1:20', widalBh: '< 1:20',
     typhidotIgm: 'Not Done', typhidotIgg: 'Not Done',
-
-    // New #19: Dengue
     dengueNs1: 'Negative', dengueIgm: 'Negative', dengueIgg: 'Negative',
-
-    // New #20, #21, #22, #23: Hormones & PSA
     lh: '', fsh: '', prolactin: '', psa: '',
-
-    // New #24: Viral Marker
     hiv: 'Non-Reactive', hcv: 'Non-Reactive', hbsag: 'Non-Reactive',
+  };
+}
 
-    ...initialData,
+function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
+  const today = new Date().toISOString().split('T')[0];
+  const isEditingExisting = Boolean(initialData && initialData.reportId);
+
+  const [testSearch, setTestSearch] = useState('');
+  const [draftRestored, setDraftRestored] = useState(() => {
+    if (isEditingExisting || (initialData && initialData.selectedTests)) return false;
+    try {
+      return Boolean(localStorage.getItem(DRAFT_STORAGE_KEY));
+    } catch {
+      return false;
+    }
+  });
+
+  const [formData, setFormData] = useState(() => {
+    const base = buildDefaultFormData(today);
+    if (!isEditingExisting && (!initialData || !initialData.selectedTests)) {
+      try {
+        const rawDraft = localStorage.getItem(DRAFT_STORAGE_KEY);
+        if (rawDraft) {
+          const parsed = JSON.parse(rawDraft);
+          if (parsed?.formData) {
+            return { ...base, ...parsed.formData };
+          }
+        }
+      } catch {
+        // ignore bad draft
+      }
+    }
+    const merged = { ...base, ...initialData };
+    if (!initialData?.gender) {
+      merged.gender = detectGender({ ageGender: merged.ageGender });
+    }
+    return merged;
   });
 
   const [selectedTests, setSelectedTests] = useState(() => {
-    if (initialData.selectedTests) {
+    if (initialData && initialData.selectedTests) {
       return { ...EMPTY_SELECTED_TESTS, ...initialData.selectedTests };
+    }
+    try {
+      const rawDraft = localStorage.getItem(DRAFT_STORAGE_KEY);
+      if (rawDraft) {
+        const parsed = JSON.parse(rawDraft);
+        if (parsed?.selectedTests) {
+          return { ...EMPTY_SELECTED_TESTS, ...parsed.selectedTests };
+        }
+      }
+    } catch {
+      // ignore
     }
     return {
       ...EMPTY_SELECTED_TESTS,
@@ -132,12 +184,69 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
     };
   });
 
+  // Auto-save draft for unsaved new entries
+  useEffect(() => {
+    if (isEditingExisting) return;
+    try {
+      localStorage.setItem(
+        DRAFT_STORAGE_KEY,
+        JSON.stringify({ formData, selectedTests })
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }, [formData, selectedTests, isEditingExisting]);
+
+  const activeGender = detectGender(formData);
+  const ranges = useMemo(() => getRangesForGender(activeGender), [activeGender]);
+
+  // DLC 100% check
+  const dlcStats = useMemo(() => {
+    const keys = ['polymorphs', 'lymphocytes', 'eosinophils', 'monocytes', 'basophils'];
+    let sum = 0;
+    let filledCount = 0;
+    for (const k of keys) {
+      const val = parseFloat(formData[k]);
+      if (!isNaN(val)) {
+        sum += val;
+        filledCount += 1;
+      }
+    }
+    return { sum: Math.round(sum * 10) / 10, filledCount };
+  }, [formData]);
+
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => {
       const newData = { ...prev, [name]: value };
-      return calculateIndices(newData);
+      if (name === 'ageGender') {
+        newData.gender = detectGender({ ageGender: value });
+      }
+      return calculateIndices(newData, name);
     });
+  };
+
+  const handleGenderChange = (nextGender) => {
+    setFormData((prev) => {
+      const currentAge = prev.ageGender || '';
+      const cleanedAge = currentAge.replace(/\/\s*(male|female|m|f)\b/i, '').trim();
+      return {
+        ...prev,
+        gender: nextGender,
+        ageGender: cleanedAge ? `${cleanedAge}/${nextGender}` : prev.ageGender,
+      };
+    });
+  };
+
+  const handleClearDraft = () => {
+    try {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    setFormData(buildDefaultFormData(today));
+    setSelectedTests({ ...EMPTY_SELECTED_TESTS, haematology: true });
+    setDraftRestored(false);
   };
 
   const handleTestSelection = (e) => {
@@ -168,6 +277,17 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
       alert('Please select at least one test to generate the report.');
       return;
     }
+    if (selectedTests.haematology && dlcStats.filledCount === 5 && Math.abs(dlcStats.sum - 100) > 0.1) {
+      const proceed = window.confirm(
+        `Warning: Differential Leucocyte Count (DLC) ka total ${dlcStats.sum}% hai (100% hona chahiye). Kya aap phir bhi report generate karna chahte hain?`
+      );
+      if (!proceed) return;
+    }
+    try {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
     onGeneratePdf({ ...formData, selectedTests });
   };
 
@@ -177,29 +297,56 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
 
   const selectedCount = Object.values(selectedTests).filter(Boolean).length;
 
-  const renderInput = (label, name, type = 'text', unit = '', placeholder = '', isRequired = true) => (
-    <div className="form-group-grid">
-      <label htmlFor={name}>{label}</label>
-      <div className="input-with-unit">
-        <input
-          type={type}
-          id={name}
-          name={name}
-          value={formData[name] || ''}
-          onChange={handleChange}
-          className="form-control"
-          placeholder={placeholder}
-          required={isRequired}
-          step={type === 'number' ? 'any' : undefined}
-        />
-        {unit && <span className="unit-label">{unit}</span>}
+  const renderInput = (label, name, type = 'text', unit = '', placeholder = '', isRequired = true) => {
+    const rangeCfg = ranges[name];
+    const effectivePlaceholder = placeholder || (rangeCfg ? rangeCfg.ref : '');
+    const statusInfo =
+      type === 'number' && rangeCfg
+        ? getFieldStatus(name, formData[name], rangeCfg.ref, rangeCfg.sanityMax)
+        : { flag: null, status: null, possibleTypo: false };
+
+    let inputStatusClass = '';
+    if (statusInfo.possibleTypo) inputStatusClass = 'input-typo';
+    else if (statusInfo.flag) inputStatusClass = 'input-flagged';
+
+    return (
+      <div className="form-group-grid">
+        <div className="label-status-row">
+          <label htmlFor={name}>{label}</label>
+          {statusInfo.possibleTypo ? (
+            <span className="status-mini-pill typo">Check Typo!</span>
+          ) : statusInfo.status ? (
+            <span className={`status-mini-pill ${statusInfo.status.toLowerCase()}`}>
+              {statusInfo.status}
+            </span>
+          ) : null}
+        </div>
+        <div className="input-with-unit">
+          <input
+            type={type}
+            id={name}
+            name={name}
+            value={formData[name] || ''}
+            onChange={handleChange}
+            className={`form-control ${inputStatusClass}`}
+            placeholder={effectivePlaceholder}
+            required={isRequired}
+            step={type === 'number' ? 'any' : undefined}
+          />
+          {unit && <span className="unit-label">{unit}</span>}
+        </div>
+        {type === 'date' && formData[name] && (
+          <span className="dmy-hint">Print Date: {formatDateDMY(formData[name])}</span>
+        )}
       </div>
-    </div>
-  );
+    );
+  };
 
   const renderSelect = (label, name, options, isRequired = true) => (
     <div className="form-group-grid">
-      <label htmlFor={name}>{label}</label>
+      <div className="label-status-row">
+        <label htmlFor={name}>{label}</label>
+      </div>
       <select
         id={name}
         name={name}
@@ -225,25 +372,65 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
             <div>
               <h2>Pathology Report Data Entry</h2>
               <p className="report-form-subtitle">
-                Fill patient details, select tests ({selectedCount} selected), and generate PDF with QR verification
+                Mistake-proof entry ({selectedCount} tests selected) &bull; Dates print in DD-MM-YYYY
               </p>
             </div>
-            {onBackHome && (
-              <button type="button" className="btn btn-secondary btn-sm" onClick={onBackHome}>
-                &larr; Back to Home
-              </button>
-            )}
+            <div className="report-form-header-actions">
+              {!isEditingExisting && (
+                <button type="button" className="btn btn-outline-danger btn-sm" onClick={handleClearDraft}>
+                  Reset Form
+                </button>
+              )}
+              {onBackHome && (
+                <button type="button" className="btn btn-secondary btn-sm" onClick={onBackHome}>
+                  &larr; Dashboard
+                </button>
+              )}
+            </div>
           </div>
+
+          {draftRestored && !isEditingExisting && (
+            <div className="draft-banner">
+              <span>Unsaved draft restored automatically so your typed values aren&apos;t lost.</span>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={handleClearDraft}>
+                Start Fresh
+              </button>
+            </div>
+          )}
 
           <form onSubmit={handleSubmit}>
             <fieldset className="form-section">
               <legend>Patient Details</legend>
               <div className="grid-2-col">
                 {renderInput('Patient Name', 'patientName', 'text', '', 'e.g. Rajesh Kumar')}
-                {renderInput('Age/Gender (e.g. 55 Y 0 M / M)', 'ageGender', 'text', '', 'e.g. 32 Y 0 M / M')}
+                {renderInput('Age/Gender (e.g. 25/F or 32/M)', 'ageGender', 'text', '', 'e.g. 32/M')}
+
+                <div className="form-group-grid">
+                  <div className="label-status-row">
+                    <label>Reference Range Gender</label>
+                  </div>
+                  <div className="gender-toggle-row">
+                    <button
+                      type="button"
+                      className={`gender-pill-btn ${activeGender === 'M' ? 'active' : ''}`}
+                      onClick={() => handleGenderChange('M')}
+                    >
+                      Male (M)
+                    </button>
+                    <button
+                      type="button"
+                      className={`gender-pill-btn ${activeGender === 'F' ? 'active' : ''}`}
+                      onClick={() => handleGenderChange('F')}
+                    >
+                      Female (F)
+                    </button>
+                  </div>
+                </div>
+
+                {renderInput('Patient WhatsApp No. (Optional)', 'patientPhone', 'tel', '', '10-digit mobile for WhatsApp report', false)}
                 {renderInput('Referred By', 'referedBy')}
                 {renderInput('Barcode No.', 'barcodeNo', 'text', '', 'e.g. BC1024')}
-                {renderInput('Lab No.', 'labNo', 'text', '', 'e.g. LAB-2026-01')}
+                {renderInput('Lab No.', 'labNo', 'text', '', 'e.g. LAB010')}
                 {renderInput('Reg Date', 'regDate', 'date')}
                 {renderInput('Sample Coll. Date', 'sampleCollDate', 'date')}
                 {renderInput('Sample Rec. Date', 'sampleRecDate', 'date')}
@@ -291,32 +478,43 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
               </div>
             </fieldset>
 
-            {/* ==================== EXISTING TESTS (UNCHANGED) ==================== */}
+            {/* ==================== EXISTING TESTS ==================== */}
             {selectedTests.haematology && (
               <fieldset className="form-section">
                 <legend>Haematology (CBC)</legend>
                 <div className="grid-3-col">
-                  {renderInput('Haemoglobin', 'haemoglobin', 'number', 'gm/dl', '13.0-17.0')}
-                  {renderInput('TLC', 'tlc', 'number', '/cumm', '4000-10000')}
-                  {renderInput('RBC', 'rbc', 'number', 'millions/cmm', '4.5-5.5')}
-                  {renderInput('HCT', 'hct', 'number', '%', '40-50')}
-                  {renderInput('MCV', 'mcv', 'number', 'fl', '83-101')}
-                  {renderInput('MCH', 'mch', 'number', 'pg', '27-32')}
-                  {renderInput('MCHC', 'mchc', 'number', 'g/dl', '31.5-34.5')}
-                  {renderInput('Platelet Count', 'plateletCount', 'number', 'Lacs/cumm', '1.5-4.5')}
-                  {renderInput('MPV', 'mpv', 'number', 'fl', '7.0-12.0')}
-                  {renderInput('RDW- CV', 'rdwCv', 'number', '%', '11.6-14.0')}
-                  {renderInput('RDW- SD', 'rdwSd', 'number', 'fl', '35-56')}
-                  {renderInput('PCT', 'pct', 'number', '%', '0.10-0.28')}
-                  {renderInput('PDW', 'pdw', 'number', 'fl', '9.0-17.0')}
+                  {renderInput('Haemoglobin', 'haemoglobin', 'number', 'gm/dl')}
+                  {renderInput('TLC', 'tlc', 'number', '/cumm')}
+                  {renderInput('RBC', 'rbc', 'number', 'millions/cmm')}
+                  {renderInput('HCT', 'hct', 'number', '%')}
+                  {renderInput('MCV', 'mcv', 'number', 'fl')}
+                  {renderInput('MCH', 'mch', 'number', 'pg')}
+                  {renderInput('MCHC', 'mchc', 'number', 'g/dl')}
+                  {renderInput('Platelet Count', 'plateletCount', 'number', 'Lacs/cumm')}
+                  {renderInput('MPV', 'mpv', 'number', 'fl')}
+                  {renderInput('RDW- CV', 'rdwCv', 'number', '%')}
+                  {renderInput('RDW- SD', 'rdwSd', 'number', 'fl')}
+                  {renderInput('PCT', 'pct', 'number', '%')}
+                  {renderInput('PDW', 'pdw', 'number', 'fl')}
                 </div>
-                <h4 className="subsection-heading">Differential Leucocyte Count</h4>
+                <div className="subsection-heading">
+                  <span>Differential Leucocyte Count</span>
+                  {dlcStats.filledCount > 0 && (
+                    <span
+                      className={`dlc-total-pill ${
+                        Math.abs(dlcStats.sum - 100) <= 0.1 ? 'ok' : 'warn'
+                      }`}
+                    >
+                      DLC Total: {dlcStats.sum}% {Math.abs(dlcStats.sum - 100) <= 0.1 ? '✓' : '(Should be 100%)'}
+                    </span>
+                  )}
+                </div>
                 <div className="grid-3-col">
-                  {renderInput('Polymorphs', 'polymorphs', 'number', '%', '40-80')}
-                  {renderInput('Lymphocytes', 'lymphocytes', 'number', '%', '20-40')}
-                  {renderInput('Eosinophils', 'eosinophils', 'number', '%', '1-6')}
-                  {renderInput('Monocytes', 'monocytes', 'number', '%', '2-10')}
-                  {renderInput('Basophils', 'basophils', 'number', '%', '0-1')}
+                  {renderInput('Polymorphs', 'polymorphs', 'number', '%')}
+                  {renderInput('Lymphocytes', 'lymphocytes', 'number', '%')}
+                  {renderInput('Eosinophils', 'eosinophils', 'number', '%')}
+                  {renderInput('Monocytes', 'monocytes', 'number', '%')}
+                  {renderInput('Basophils', 'basophils', 'number', '%')}
                 </div>
               </fieldset>
             )}
@@ -325,8 +523,8 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
               <fieldset className="form-section">
                 <legend>HbA1c (Glycated hemoglobin)</legend>
                 <div className="grid-3-col">
-                  {renderInput('Glycosylated Hb (HbA1c)', 'hba1c', 'number', '%', '< 5.7')}
-                  {renderInput('Average Glucose', 'averageGlucose', 'number', 'mg/dl', '73-140')}
+                  {renderInput('Glycosylated Hb (HbA1c)', 'hba1c', 'number', '%')}
+                  {renderInput('Average Glucose (Auto)', 'averageGlucose', 'number', 'mg/dl')}
                 </div>
               </fieldset>
             )}
@@ -335,8 +533,8 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
               <fieldset className="form-section">
                 <legend>Glucose (Fasting &amp; PP)</legend>
                 <div className="grid-3-col">
-                  {renderInput('Blood Sugar Fasting', 'fastingSugar', 'number', 'mg/dL', '70-100')}
-                  {renderInput('Blood Sugar (PP)', 'sugarPp', 'number', 'mg/dL', '<140')}
+                  {renderInput('Blood Sugar Fasting', 'fastingSugar', 'number', 'mg/dL')}
+                  {renderInput('Blood Sugar (PP)', 'sugarPp', 'number', 'mg/dL')}
                 </div>
               </fieldset>
             )}
@@ -345,7 +543,7 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
               <fieldset className="form-section">
                 <legend>Glucose Random</legend>
                 <div className="grid-3-col">
-                  {renderInput('Blood Sugar Random', 'sugarRandom', 'number', 'mg/dL', '<140')}
+                  {renderInput('Blood Sugar Random', 'sugarRandom', 'number', 'mg/dL')}
                 </div>
               </fieldset>
             )}
@@ -354,11 +552,11 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
               <fieldset className="form-section">
                 <legend>Lipid Profile</legend>
                 <div className="grid-3-col">
-                  {renderInput('Cholesterol', 'cholesterol', 'number', 'mg/dl', '<200')}
-                  {renderInput('Triglyceride', 'triglyceride', 'number', 'mg/dl', '<150')}
-                  {renderInput('HDL-Cholesterol', 'hdl', 'number', 'mg/dL', '40-60')}
-                  {renderInput('LDL Cholesterol', 'ldl', 'number', 'mg/dl', '0-100')}
-                  {renderInput('VLDL Cholesterol', 'vldl', 'number', 'mg/dl', '5 - 40')}
+                  {renderInput('Cholesterol', 'cholesterol', 'number', 'mg/dl')}
+                  {renderInput('Triglyceride', 'triglyceride', 'number', 'mg/dl')}
+                  {renderInput('HDL-Cholesterol', 'hdl', 'number', 'mg/dL')}
+                  {renderInput('LDL Cholesterol', 'ldl', 'number', 'mg/dl')}
+                  {renderInput('VLDL Cholesterol (Auto)', 'vldl', 'number', 'mg/dl')}
                 </div>
               </fieldset>
             )}
@@ -367,14 +565,14 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
               <fieldset className="form-section">
                 <legend>Liver Panel (LFT)</legend>
                 <div className="grid-3-col">
-                  {renderInput('Total Bilirubin', 'totalBilirubin', 'number', 'mg/dl', '0.0-1.2')}
-                  {renderInput('Direct Bilirubin', 'directBilirubin', 'number', 'mg/dl', '0.0-0.3')}
-                  {renderInput('Indirect Bilirubin', 'indirectBilirubin', 'number', 'mg/dL', '0.2-0.7')}
-                  {renderInput('SGOT (AST)', 'sgot', 'number', 'IU/L', '0-40')}
-                  {renderInput('SGPT (ALT)', 'sgpt', 'number', 'IU/L', '0-41')}
-                  {renderInput('Alk. Phosphatase', 'alkPhosphatase', 'number', 'IU/L', '40-129')}
-                  {renderInput('Total Protein', 'tProtein', 'number', 'gm/dl', '6.4-8.3')}
-                  {renderInput('Sr. Albumin', 'albumin', 'number', 'gm/dL', '3.5-5.2')}
+                  {renderInput('Total Bilirubin', 'totalBilirubin', 'number', 'mg/dl')}
+                  {renderInput('Direct Bilirubin', 'directBilirubin', 'number', 'mg/dl')}
+                  {renderInput('Indirect Bilirubin (Auto)', 'indirectBilirubin', 'number', 'mg/dL')}
+                  {renderInput('SGOT (AST)', 'sgot', 'number', 'IU/L')}
+                  {renderInput('SGPT (ALT)', 'sgpt', 'number', 'IU/L')}
+                  {renderInput('Alk. Phosphatase', 'alkPhosphatase', 'number', 'IU/L')}
+                  {renderInput('Total Protein', 'tProtein', 'number', 'gm/dl')}
+                  {renderInput('Sr. Albumin', 'albumin', 'number', 'gm/dL')}
                 </div>
               </fieldset>
             )}
@@ -383,9 +581,9 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
               <fieldset className="form-section">
                 <legend>Thyroid Profile-I</legend>
                 <div className="grid-3-col">
-                  {renderInput('T3', 't3', 'number', 'ng/dl', '80-200')}
-                  {renderInput('T4', 't4', 'number', 'ug/dl', '5.1-14.1')}
-                  {renderInput('TSH', 'tsh', 'number', 'uIU/mL', '0.13-6.33')}
+                  {renderInput('T3', 't3', 'number', 'ng/dl')}
+                  {renderInput('T4', 't4', 'number', 'ug/dl')}
+                  {renderInput('TSH', 'tsh', 'number', 'uIU/mL')}
                 </div>
               </fieldset>
             )}
@@ -394,7 +592,7 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
               <fieldset className="form-section">
                 <legend>TSH Only</legend>
                 <div className="grid-3-col">
-                  {renderInput('TSH', 'tsh', 'number', 'uIU/mL', '0.13-6.33')}
+                  {renderInput('TSH', 'tsh', 'number', 'uIU/mL')}
                 </div>
               </fieldset>
             )}
@@ -403,10 +601,10 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
               <fieldset className="form-section">
                 <legend>Iron Panel Basic</legend>
                 <div className="grid-3-col">
-                  {renderInput('Iron', 'iron', 'number', 'ug/dl', '59–158')}
-                  {renderInput('UIBC', 'uibc', 'number', 'ug/dL', '63 - 433')}
-                  {renderInput('TIBC', 'tibc', 'number', 'ug/dL', '250 - 400')}
-                  {renderInput('Transferrin Saturation', 'transferrinSat', 'number', '%', '15-55')}
+                  {renderInput('Iron', 'iron', 'number', 'ug/dl')}
+                  {renderInput('UIBC', 'uibc', 'number', 'ug/dL')}
+                  {renderInput('TIBC', 'tibc', 'number', 'ug/dL')}
+                  {renderInput('Transferrin Saturation', 'transferrinSat', 'number', '%')}
                 </div>
               </fieldset>
             )}
@@ -415,24 +613,24 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
               <fieldset className="form-section">
                 <legend>Kidney Panel-2</legend>
                 <div className="grid-3-col">
-                  {renderInput('Blood Urea', 'bloodUrea', 'number', 'mg/dL', '21-40.0')}
-                  {renderInput('Serum Creatinine', 'creatinine', 'number', 'mg/dL', '0.7-1.2')}
-                  {renderInput('Uric Acid', 'uricAcid', 'number', 'mg/dl', '3.4 - 7.0')}
-                  {renderInput('Sodium', 'sodium', 'number', 'mmol/L', '136-145')}
-                  {renderInput('Potassium', 'potassium', 'number', 'mmol/L', '3.7-5.5')}
-                  {renderInput('Calcium', 'calcium', 'number', 'mg/dL', '8.6-10.0')}
+                  {renderInput('Blood Urea', 'bloodUrea', 'number', 'mg/dL')}
+                  {renderInput('Serum Creatinine', 'creatinine', 'number', 'mg/dL')}
+                  {renderInput('Uric Acid', 'uricAcid', 'number', 'mg/dl')}
+                  {renderInput('Sodium', 'sodium', 'number', 'mmol/L')}
+                  {renderInput('Potassium', 'potassium', 'number', 'mmol/L')}
+                  {renderInput('Calcium', 'calcium', 'number', 'mg/dL')}
                 </div>
               </fieldset>
             )}
 
-            {/* ==================== NEW 15 TESTS ==================== */}
+            {/* ==================== 15 DIAGNOSTIC TESTS ==================== */}
             {selectedTests.freeThyroid && (
               <fieldset className="form-section">
                 <legend>Free Thyroid Profile (Free T3, FT4, TSH)</legend>
                 <div className="grid-3-col">
-                  {renderInput('Free T3 (FT3)', 'freeT3', 'number', 'pg/mL', '2.0-4.4')}
-                  {renderInput('Free T4 (FT4)', 'freeT4', 'number', 'ng/dL', '0.93-1.7')}
-                  {renderInput('TSH', 'freeTsh', 'number', 'uIU/mL', '0.4-4.5')}
+                  {renderInput('Free T3 (FT3)', 'freeT3', 'number', 'pg/mL')}
+                  {renderInput('Free T4 (FT4)', 'freeT4', 'number', 'ng/dL')}
+                  {renderInput('TSH', 'freeTsh', 'number', 'uIU/mL')}
                 </div>
               </fieldset>
             )}
@@ -441,7 +639,7 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
               <fieldset className="form-section">
                 <legend>Vitamin D (25-Hydroxy)</legend>
                 <div className="grid-3-col">
-                  {renderInput('25-OH Vitamin D', 'vitaminD', 'number', 'ng/mL', '30-100')}
+                  {renderInput('25-OH Vitamin D', 'vitaminD', 'number', 'ng/mL')}
                 </div>
               </fieldset>
             )}
@@ -450,7 +648,7 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
               <fieldset className="form-section">
                 <legend>Vitamin B12</legend>
                 <div className="grid-3-col">
-                  {renderInput('Vitamin B12 (Cyanocobalamin)', 'vitaminB12', 'number', 'pg/mL', '200-900')}
+                  {renderInput('Vitamin B12 (Cyanocobalamin)', 'vitaminB12', 'number', 'pg/mL')}
                 </div>
               </fieldset>
             )}
@@ -477,7 +675,7 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
               <fieldset className="form-section">
                 <legend>LH (Luteinizing Hormone)</legend>
                 <div className="grid-3-col">
-                  {renderInput('Luteinizing Hormone (LH)', 'lh', 'number', 'IU/L', '1.5-9.3 / 2.4-12.6')}
+                  {renderInput('Luteinizing Hormone (LH)', 'lh', 'number', 'IU/L')}
                 </div>
               </fieldset>
             )}
@@ -486,7 +684,7 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
               <fieldset className="form-section">
                 <legend>FSH (Follicle Stimulating Hormone)</legend>
                 <div className="grid-3-col">
-                  {renderInput('Follicle Stimulating Hormone (FSH)', 'fsh', 'number', 'IU/L', '1.4-18.1 / 3.5-12.5')}
+                  {renderInput('Follicle Stimulating Hormone (FSH)', 'fsh', 'number', 'IU/L')}
                 </div>
               </fieldset>
             )}
@@ -495,7 +693,7 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
               <fieldset className="form-section">
                 <legend>Prolactin</legend>
                 <div className="grid-3-col">
-                  {renderInput('Serum Prolactin', 'prolactin', 'number', 'ng/mL', '2.1-17.7 / 2.8-29.2')}
+                  {renderInput('Serum Prolactin', 'prolactin', 'number', 'ng/mL')}
                 </div>
               </fieldset>
             )}
@@ -504,7 +702,7 @@ function ReportForm({ onGeneratePdf, onBackHome, initialData = {} }) {
               <fieldset className="form-section">
                 <legend>PSA (Prostate Specific Antigen)</legend>
                 <div className="grid-3-col">
-                  {renderInput('PSA (Total)', 'psa', 'number', 'ng/mL', '< 4.0')}
+                  {renderInput('PSA (Total)', 'psa', 'number', 'ng/mL')}
                 </div>
               </fieldset>
             )}

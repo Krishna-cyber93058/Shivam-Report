@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 480" fill="none">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="800" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#082f49"/>
+      <stop offset="55%" stop-color="#0f766e"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="480" rx="24" fill="url(#bg2)"/>
+  <circle cx="150" cy="110" r="140" fill="#2dd4bf" fill-opacity="0.18"/>
+  <circle cx="680" cy="390" r="170" fill="#38bdf8" fill-opacity="0.18"/>
+
+  <!-- Printed A4 Report on Left -->
+  <g transform="translate(80, 56)">
+    <rect x="0" y="0" width="310" height="370" rx="14" fill="#ffffff"/>
+    <rect x="20" y="22" width="270" height="42" rx="6" fill="#f8fafc" stroke="#0f172a" stroke-width="1.5"/>
+    <rect x="32" y="33" width="105" height="8" rx="4" fill="#0f172a"/>
+    <rect x="32" y="47" width="80" height="6" rx="3" fill="#64748b"/>
+    <rect x="175" y="33" width="100" height="8" rx="4" fill="#334155"/>
+    <rect x="175" y="47" width="80" height="6" rx="3" fill="#64748b"/>
+
+    <rect x="20" y="82" width="270" height="16" rx="4" fill="#e2e8f0"/>
+    <rect x="20" y="110" width="170" height="10" rx="5" fill="#1d4ed8"/>
+    <rect x="20" y="132" width="270" height="12" rx="4" fill="#f1f5f9"/>
+    <rect x="20" y="152" width="270" height="12" rx="4" fill="#f8fafc"/>
+    <rect x="20" y="172" width="270" height="12" rx="4" fill="#f1f5f9"/>
+    <rect x="20" y="192" width="270" height="12" rx="4" fill="#f8fafc"/>
+    <rect x="20" y="212" width="270" height="12" rx="4" fill="#f1f5f9"/>
+
+    <line x1="20" y1="246" x2="290" y2="246" stroke="#94a3b8" stroke-dasharray="4 4"/>
+    <text x="20" y="286" font-family="Arial, sans-serif" font-size="11" font-weight="bold" fill="#0f172a">*** END OF REPORT ***</text>
+
+    <!-- Big Highlighted QR Code -->
+    <g transform="translate(198, 256)">
+      <rect x="0" y="0" width="92" height="92" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="2.5"/>
+      <rect x="10" y="10" width="22" height="22" rx="3" fill="#0f172a"/>
+      <rect x="15" y="15" width="12" height="12" fill="#ffffff"/>
+      <rect x="18" y="18" width="6" height="6" fill="#0f172a"/>
+
+      <rect x="60" y="10" width="22" height="22" rx="3" fill="#0f172a"/>
+      <rect x="65" y="15" width="12" height="12" fill="#ffffff"/>
+      <rect x="68" y="18" width="6" height="6" fill="#0f172a"/>
+
+      <rect x="10" y="60" width="22" height="22" rx="3" fill="#0f172a"/>
+      <rect x="15" y="65" width="12" height="12" fill="#ffffff"/>
+      <rect x="18" y="68" width="6" height="6" fill="#0f172a"/>
+
+      <rect x="38" y="14" width="8" height="8" fill="#0f172a"/>
+      <rect x="48" y="24" width="8" height="8" fill="#0f172a"/>
+      <rect x="38" y="38" width="14" height="14" fill="#0d9488"/>
+      <rect x="58" y="42" width="10" height="10" fill="#0f172a"/>
+      <rect x="42" y="60" width="12" height="12" fill="#0f172a"/>
+      <rect x="62" y="60" width="18" height="18" fill="#1d4ed8"/>
+    </g>
+  </g>
+
+  <!-- Scan Arrow -->
+  <path d="M405 240 H475" stroke="#5eead4" stroke-width="5" stroke-linecap="round" stroke-dasharray="8 8"/>
+  <path d="M466 228 L482 240 L466 252" stroke="#5eead4" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Smartphone Showing Verified Report -->
+  <g transform="translate(500, 38)">
+    <rect x="0" y="0" width="215" height="404" rx="28" fill="#0f172a" stroke="#38bdf8" stroke-width="3"/>
+    <rect x="12" y="14" width="191" height="376" rx="20" fill="#f8fafc"/>
+    <rect x="78" y="22" width="60" height="6" rx="3" fill="#cbd5e1"/>
+
+    <rect x="24" y="42" width="167" height="32" rx="8" fill="#ecfdf5" stroke="#6ee7b7"/>
+    <text x="108" y="62" font-family="Arial, sans-serif" font-size="11" font-weight="bold" fill="#065f46" text-anchor="middle">✓ Verified Digital Report</text>
+
+    <rect x="24" y="86" width="167" height="58" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+    <rect x="34" y="98" width="95" height="8" rx="4" fill="#0f172a"/>
+    <rect x="34" y="114" width="125" height="6" rx="3" fill="#64748b"/>
+    <rect x="34" y="128" width="75" height="6" rx="3" fill="#1d4ed8"/>
+
+    <rect x="24" y="156" width="167" height="170" rx="8" fill="#ffffff" stroke="#e2e8f0"/>
+    <rect x="34" y="170" width="147" height="18" rx="4" fill="#eff6ff"/>
+    <rect x="34" y="196" width="147" height="18" rx="4" fill="#f8fafc"/>
+    <rect x="34" y="222" width="147" height="18" rx="4" fill="#eff6ff"/>
+    <rect x="34" y="248" width="147" height="18" rx="4" fill="#f8fafc"/>
+    <rect x="34" y="274" width="147" height="18" rx="4" fill="#eff6ff"/>
+
+    <rect x="24" y="340" width="167" height="34" rx="10" fill="#1d4ed8"/>
+    <text x="108" y="361" font-family="Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">Print / Save PDF</text>
+  </g>
+</svg>

@@ -1,33 +1,77 @@
-import { useEffect, useMemo, useState } from 'react';
-import { QRCodeSVG } from 'qrcode.react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
   buildReportQrUrl,
   encodeReportParam,
   encodeReportSync,
   ensureReportId,
 } from '../utils/reportSharing';
+import {
+  detectGender,
+  formatDateDMY,
+  getFieldStatus,
+  getRangesForGender,
+} from '../utils/referenceRanges';
 import './ReportPreview.css';
+
+const MARGIN_STORAGE_KEY = 'accuprobe_letterhead_margins_v1';
 
 function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaffLogin }) {
   const reportId = useMemo(() => ensureReportId(data), [data]);
+  const gender = useMemo(() => detectGender(data), [data]);
+  const ranges = useMemo(() => getRangesForGender(gender), [gender]);
 
-  const initialQrUrl = useMemo(() => {
-    const syncParam = encodeReportSync({ ...data, reportId });
-    return buildReportQrUrl(syncParam, reportId);
+  const [compactMode, setCompactMode] = useState(true);
+
+  const [margins, setMargins] = useState(() => {
+    try {
+      const saved = localStorage.getItem(MARGIN_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return {
+          topIn: Number(parsed.topIn) || 1.2,
+          bottomIn: Number(parsed.bottomIn) || 0.5,
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return { topIn: 1.2, bottomIn: 0.5 };
+  });
+
+  const updateMargin = (key, val) => {
+    const num = Math.max(0, Math.min(4, parseFloat(val) || 0));
+    setMargins((prev) => {
+      const next = { ...prev, [key]: num };
+      try {
+        localStorage.setItem(MARGIN_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const initialShareUrl = useMemo(() => {
+    try {
+      const syncParam = encodeReportSync({ ...data, reportId });
+      return buildReportQrUrl(syncParam, reportId);
+    } catch {
+      return buildReportQrUrl(null, reportId);
+    }
   }, [data, reportId]);
 
-  const [compressedQr, setCompressedQr] = useState(null);
+  const [compressedLink, setCompressedLink] = useState(null);
   const [copied, setCopied] = useState(false);
 
-  const qrUrl = compressedQr?.key === initialQrUrl ? compressedQr.url : initialQrUrl;
+  const shareUrl = compressedLink?.key === initialShareUrl ? compressedLink.url : initialShareUrl;
 
   useEffect(() => {
     let active = true;
 
     encodeReportParam({ ...data, reportId }).then((compressedParam) => {
       if (active && compressedParam) {
-        setCompressedQr({
-          key: initialQrUrl,
+        setCompressedLink({
+          key: initialShareUrl,
           url: buildReportQrUrl(compressedParam, reportId),
         });
       }
@@ -36,63 +80,49 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
     return () => {
       active = false;
     };
-  }, [data, reportId, initialQrUrl]);
+  }, [data, reportId, initialShareUrl]);
 
   const handlePrint = () => {
     window.print();
   };
 
-  const handleCopyQrLink = async () => {
+  const handleCopyReportLink = async () => {
     try {
-      await navigator.clipboard.writeText(qrUrl);
+      await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      alert(qrUrl);
+      alert(shareUrl);
     }
   };
 
-  const isOutOfRange = (result, refRange) => {
-    if (!result || !refRange) return false;
+  const whatsappReportUrl = useMemo(() => {
+    const cleanPhone = String(data.patientPhone || '').replace(/\D/g, '');
+    const targetPrefix =
+      cleanPhone.length === 10
+        ? `https://wa.me/91${cleanPhone}`
+        : cleanPhone.length > 10
+        ? `https://wa.me/${cleanPhone}`
+        : 'https://wa.me/';
+    const msg = `Namaste ${data.patientName || ''},\nAapki Pathology Lab Report ready hai.\nReport ID: ${reportId}\nReport Date: ${formatDateDMY(
+      data.reportDate
+    )}\n\nDigital Report Link:\n${shareUrl}`;
+    return `${targetPrefix}?text=${encodeURIComponent(msg)}`;
+  }, [data.patientName, data.patientPhone, data.reportDate, reportId, shareUrl]);
 
-    const strVal = String(result).trim().toLowerCase();
-    const strRef = String(refRange).trim().toLowerCase();
-    if (strRef === 'negative' && strVal === 'positive') return true;
-    if (strRef === 'non-reactive' && strVal === 'reactive') return true;
-
-    const numResult = parseFloat(result);
-    if (isNaN(numResult)) return false;
-
-    const rangeStr = strRef.replace(/ /g, '');
-
-    const dashMatch = rangeStr.match(/([\d.]+)-([\d.]+)/);
-    if (dashMatch) {
-      const min = parseFloat(dashMatch[1]);
-      const max = parseFloat(dashMatch[2]);
-      return numResult < min || numResult > max;
-    }
-
-    const ltMatch = rangeStr.match(/<([\d.]+)/);
-    if (ltMatch) {
-      const max = parseFloat(ltMatch[1]);
-      return numResult >= max;
-    }
-
-    const gtMatch = rangeStr.match(/>([\d.]+)/);
-    if (gtMatch) {
-      const min = parseFloat(gtMatch[1]);
-      return numResult <= min;
-    }
-
-    return false;
-  };
-
-  const renderRow = (testName, value, unit, refRange) => {
-    const outOfRange = isOutOfRange(value, refRange);
+  const renderRow = (testName, value, unit, refRange, fieldKey = '') => {
+    const { flag } = getFieldStatus(fieldKey, value, refRange);
     return (
       <tr className="report-row">
         <td className="col-test" style={{ padding: '4px 0' }}>{testName}</td>
-        <td className="col-result" style={{ padding: '4px 0', fontWeight: outOfRange ? 'bold' : 'normal', color: 'inherit' }}>
+        <td
+          className="col-result"
+          style={{
+            padding: '4px 0',
+            fontWeight: flag ? 'bold' : 'normal',
+            color: 'inherit',
+          }}
+        >
           {value || '-'}
         </td>
         <td className="col-unit" style={{ padding: '4px 0' }}>{unit}</td>
@@ -104,311 +134,433 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
   const isSelected = (key) => (!data.selectedTests ? true : Boolean(data.selectedTests[key]));
   const isNewSelected = (key) => Boolean(data.selectedTests && data.selectedTests[key]);
 
-  // Build one page section per checked test so each test starts on a new page with the full header & patient details box
-  const testPages = [];
+  // Build individual test blocks with department & approximate row-unit height
+  const testBlocks = [];
 
   if (isSelected('haematology')) {
-    testPages.push({
+    testBlocks.push({
       key: 'haematology',
+      department: 'DEPARTMENT OF HAEMATOLOGY',
+      units: 24,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF HAEMATOLOGY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title">Complete Blood Count (CBC)</div></td></tr>
-          {renderRow('Haemoglobin', data.haemoglobin, 'gm/dl', '13.0-17.0')}
-          {renderRow('TLC (Total Leucocyte Count)', data.tlc, '/cumm', '4000-10000')}
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Complete Blood Count (CBC)</div>
+              <div className="test-method-line">Specimen: EDTA Whole Blood &nbsp;|&nbsp; Method: Automated Hematology Analyzer &amp; Microscopy</div>
+            </td>
+          </tr>
+          {renderRow('Haemoglobin', data.haemoglobin, 'gm/dl', ranges.haemoglobin.ref, 'haemoglobin')}
+          {renderRow('TLC (Total Leucocyte Count)', data.tlc, '/cumm', ranges.tlc.ref, 'tlc')}
 
-          <tr><td colSpan="4"><div className="test-group-subtitle mt-2" style={{ fontWeight: 'bold' }}>DIFFERENTIAL LEUCOCYTE COUNT</div></td></tr>
-          {renderRow('Polymorphs', data.polymorphs, '%', '40-80')}
-          {renderRow('Lymphocytes', data.lymphocytes, '%', '20-40')}
-          {renderRow('Eosinophils', data.eosinophils, '%', '1-6')}
-          {renderRow('Monocytes', data.monocytes, '%', '2-10')}
-          {renderRow('Basophils', data.basophils, '%', '0-1')}
+          <tr><td colSpan="4"><div className="test-group-subtitle mt-2">DIFFERENTIAL LEUCOCYTE COUNT</div></td></tr>
+          {renderRow('Polymorphs', data.polymorphs, '%', '40-80', 'polymorphs')}
+          {renderRow('Lymphocytes', data.lymphocytes, '%', '20-40', 'lymphocytes')}
+          {renderRow('Eosinophils', data.eosinophils, '%', '1-6', 'eosinophils')}
+          {renderRow('Monocytes', data.monocytes, '%', '2-10', 'monocytes')}
+          {renderRow('Basophils', data.basophils, '%', '0-1', 'basophils')}
 
-          {renderRow('RBC', data.rbc, 'millions/cmm', '4.5-5.5')}
-          {renderRow('HCT', data.hct, '%', '40-50')}
-          {renderRow('MCV', data.mcv, 'fl', '83-101')}
-          {renderRow('MCH', data.mch, 'pg', '27-32')}
-          {renderRow('MCHC', data.mchc, 'g/dl', '31.5-34.5')}
-          {renderRow('Platelet Count', data.plateletCount, 'Lacs/cumm', '1.5-4.5')}
-          {renderRow('MPV', data.mpv, 'fl', '7.0-12.0')}
-          {renderRow('RDW- CV', data.rdwCv, '%', '11.6-14.0')}
-          {renderRow('RDW- SD', data.rdwSd, 'fl', '35-56')}
-          {renderRow('PCT', data.pct, '%', '0.10-0.28')}
-          {renderRow('PDW', data.pdw, 'fl', '9.0-17.0')}
+          {renderRow('RBC', data.rbc, 'millions/cmm', ranges.rbc.ref, 'rbc')}
+          {renderRow('HCT', data.hct, '%', ranges.hct.ref, 'hct')}
+          {renderRow('MCV', data.mcv, 'fl', '83-101', 'mcv')}
+          {renderRow('MCH', data.mch, 'pg', '27-32', 'mch')}
+          {renderRow('MCHC', data.mchc, 'g/dl', '31.5-34.5', 'mchc')}
+          {renderRow('Platelet Count', data.plateletCount, 'Lacs/cumm', '1.5-4.5', 'plateletCount')}
+          {renderRow('MPV', data.mpv, 'fl', '7.0-12.0', 'mpv')}
+          {renderRow('RDW- CV', data.rdwCv, '%', '11.6-14.0', 'rdwCv')}
+          {renderRow('RDW- SD', data.rdwSd, 'fl', '35-56', 'rdwSd')}
+          {renderRow('PCT', data.pct, '%', '0.10-0.28', 'pct')}
+          {renderRow('PDW', data.pdw, 'fl', '9.0-17.0', 'pdw')}
         </>
       ),
     });
   }
 
   if (isSelected('hba1c')) {
-    testPages.push({
+    testBlocks.push({
       key: 'hba1c',
+      department: 'DEPARTMENT OF IMMUNO BIOCHEMISTRY',
+      units: 5,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF IMMUNO BIOCHEMISTRY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">HbA1c (Glycated hemoglobin)</div></td></tr>
-          {renderRow('Glycosylated Hb (HbA1c)', data.hba1c, '%', 'Non Diabetic: < 5.7')}
-          {renderRow('Average Glucose', data.averageGlucose, 'mg/dl', '73-140')}
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">HbA1c (Glycated Hemoglobin)</div>
+              <div className="test-method-line">Specimen: EDTA Whole Blood &nbsp;|&nbsp; Method: HPLC / Immunoturbidimetry</div>
+            </td>
+          </tr>
+          {renderRow('Glycosylated Hb (HbA1c)', data.hba1c, '%', 'Non Diabetic: < 5.7', 'hba1c')}
+          {renderRow('Average Glucose (eAG)', data.averageGlucose, 'mg/dl', '73-140', 'averageGlucose')}
+          <tr><td colSpan="4"><div className="report-note">ADA Guidelines: Normal &lt; 5.7% &nbsp;|&nbsp; Pre-Diabetic: 5.7 – 6.4% &nbsp;|&nbsp; Diabetic: &ge; 6.5%</div></td></tr>
         </>
       ),
     });
   }
 
   if (isSelected('fastingSugar')) {
-    testPages.push({
+    testBlocks.push({
       key: 'fastingSugar',
+      department: 'DEPARTMENT OF IMMUNO BIOCHEMISTRY',
+      units: 4,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF IMMUNO BIOCHEMISTRY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Glucose (Fasting &amp; PP)</div></td></tr>
-          {renderRow('Blood Sugar Fasting', data.fastingSugar, 'mg/dL', '70-100')}
-          {renderRow('Blood Sugar (PP)', data.sugarPp, 'mg/dL', '<140')}
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Glucose (Fasting &amp; PP)</div>
+              <div className="test-method-line">Specimen: Fluoride Plasma &nbsp;|&nbsp; Method: GOD-POD Enzymatic</div>
+            </td>
+          </tr>
+          {renderRow('Blood Sugar Fasting', data.fastingSugar, 'mg/dL', '70-100', 'fastingSugar')}
+          {renderRow('Blood Sugar (PP)', data.sugarPp, 'mg/dL', '<140', 'sugarPp')}
         </>
       ),
     });
   }
 
   if (isSelected('randomSugar')) {
-    testPages.push({
+    testBlocks.push({
       key: 'randomSugar',
+      department: 'DEPARTMENT OF IMMUNO BIOCHEMISTRY',
+      units: 3,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF IMMUNO BIOCHEMISTRY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Glucose Random</div></td></tr>
-          {renderRow('Blood Sugar Random', data.sugarRandom, 'mg/dL', '<140')}
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Glucose Random (RBS)</div>
+              <div className="test-method-line">Specimen: Fluoride Plasma &nbsp;|&nbsp; Method: GOD-POD Enzymatic</div>
+            </td>
+          </tr>
+          {renderRow('Blood Sugar Random', data.sugarRandom, 'mg/dL', '<140', 'sugarRandom')}
         </>
       ),
     });
   }
 
   if (isSelected('lipidProfile')) {
-    testPages.push({
+    testBlocks.push({
       key: 'lipidProfile',
+      department: 'DEPARTMENT OF IMMUNO BIOCHEMISTRY',
+      units: 8,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF IMMUNO BIOCHEMISTRY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Lipid Profile</div></td></tr>
-          {renderRow('Cholesterol', data.cholesterol, 'mg/dl', '<200')}
-          {renderRow('Triglyceride', data.triglyceride, 'mg/dl', '<150')}
-          {renderRow('HDL-Cholesterol', data.hdl, 'mg/dL', '40-60')}
-          {renderRow('LDL Cholesterol', data.ldl, 'mg/dl', '0-100')}
-          {renderRow('VLDL Cholesterol', data.vldl, 'mg/dl', '5 - 40')}
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Lipid Profile</div>
+              <div className="test-method-line">Specimen: Fasting Serum &nbsp;|&nbsp; Method: Enzymatic / Photometric</div>
+            </td>
+          </tr>
+          {renderRow('Cholesterol', data.cholesterol, 'mg/dl', '<200', 'cholesterol')}
+          {renderRow('Triglyceride', data.triglyceride, 'mg/dl', '<150', 'triglyceride')}
+          {renderRow('HDL-Cholesterol', data.hdl, 'mg/dL', '40-60', 'hdl')}
+          {renderRow('LDL Cholesterol', data.ldl, 'mg/dl', '0-100', 'ldl')}
+          {renderRow('VLDL Cholesterol', data.vldl, 'mg/dl', '5 - 40', 'vldl')}
+          <tr><td colSpan="4"><div className="report-note">Desirable Total Cholesterol: &lt; 200 mg/dL &nbsp;|&nbsp; Borderline High: 200–239 mg/dL &nbsp;|&nbsp; High: &ge; 240 mg/dL</div></td></tr>
         </>
       ),
     });
   }
 
   if (isSelected('liverPanel')) {
-    testPages.push({
+    testBlocks.push({
       key: 'liverPanel',
+      department: 'DEPARTMENT OF IMMUNO BIOCHEMISTRY',
+      units: 10,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF IMMUNO BIOCHEMISTRY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Liver Panel (LFT)</div></td></tr>
-          {renderRow('Total Bilirubin', data.totalBilirubin, 'mg/dl', '0.0-1.2')}
-          {renderRow('Direct Bilirubin', data.directBilirubin, 'mg/dl', '0.0-0.3')}
-          {renderRow('Indirect Bilirubin', data.indirectBilirubin, 'mg/dL', '0.2-0.7')}
-          {renderRow('SGOT (AST)', data.sgot, 'IU/L', '0 -40')}
-          {renderRow('SGPT (ALT)', data.sgpt, 'IU/L', '0-41')}
-          {renderRow('Alk.Phosphatase', data.alkPhosphatase, 'IU/L', '40-129')}
-          {renderRow('T.Protein', data.tProtein, 'gm/dl', '6.4-8.3')}
-          {renderRow('Sr. Albumin', data.albumin, 'gm/dL', '3.5-5.2')}
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Liver Function Test (LFT)</div>
+              <div className="test-method-line">Specimen: Serum &nbsp;|&nbsp; Method: Photometric / Kinetic Enzymatic</div>
+            </td>
+          </tr>
+          {renderRow('Total Bilirubin', data.totalBilirubin, 'mg/dl', '0.0-1.2', 'totalBilirubin')}
+          {renderRow('Direct Bilirubin', data.directBilirubin, 'mg/dl', '0.0-0.3', 'directBilirubin')}
+          {renderRow('Indirect Bilirubin', data.indirectBilirubin, 'mg/dL', '0.2-0.7', 'indirectBilirubin')}
+          {renderRow('SGOT (AST)', data.sgot, 'IU/L', '0-40', 'sgot')}
+          {renderRow('SGPT (ALT)', data.sgpt, 'IU/L', '0-41', 'sgpt')}
+          {renderRow('Alk. Phosphatase', data.alkPhosphatase, 'IU/L', '40-129', 'alkPhosphatase')}
+          {renderRow('Total Protein', data.tProtein, 'gm/dl', '6.4-8.3', 'tProtein')}
+          {renderRow('Sr. Albumin', data.albumin, 'gm/dL', '3.5-5.2', 'albumin')}
         </>
       ),
     });
   }
 
   if (isSelected('thyroid')) {
-    testPages.push({
+    testBlocks.push({
       key: 'thyroid',
+      department: 'DEPARTMENT OF IMMUNO BIOCHEMISTRY',
+      units: 5,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF IMMUNO BIOCHEMISTRY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Thyroid Profile-I [T3,T4,TSH]</div></td></tr>
-          {renderRow('T3 (Triiodothyronine)', data.t3, 'ng/dl', '80-200')}
-          {renderRow('T4 (Thyroxine)', data.t4, 'ug/dl', '5.1-14.1')}
-          {renderRow('TSH', data.tsh, 'uIU/mL', '0.13-6.33')}
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Thyroid Profile-I [T3, T4, TSH]</div>
+              <div className="test-method-line">Specimen: Serum &nbsp;|&nbsp; Method: CLIA / ELISA</div>
+            </td>
+          </tr>
+          {renderRow('T3 (Triiodothyronine)', data.t3, 'ng/dl', '80-200', 't3')}
+          {renderRow('T4 (Thyroxine)', data.t4, 'ug/dl', '5.1-14.1', 't4')}
+          {renderRow('TSH', data.tsh, 'uIU/mL', '0.13-6.33', 'tsh')}
         </>
       ),
     });
   }
 
   if (isSelected('tshOnly')) {
-    testPages.push({
+    testBlocks.push({
       key: 'tshOnly',
+      department: 'DEPARTMENT OF IMMUNO BIOCHEMISTRY',
+      units: 3,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF IMMUNO BIOCHEMISTRY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Thyroid Stimulating Hormone (TSH)</div></td></tr>
-          {renderRow('TSH', data.tsh, 'uIU/mL', '0.13-6.33')}
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Thyroid Stimulating Hormone (TSH)</div>
+              <div className="test-method-line">Specimen: Serum &nbsp;|&nbsp; Method: CLIA / Ultra-Sensitive Assay</div>
+            </td>
+          </tr>
+          {renderRow('TSH', data.tsh, 'uIU/mL', '0.13-6.33', 'tsh')}
         </>
       ),
     });
   }
 
   if (isNewSelected('freeThyroid')) {
-    testPages.push({
+    testBlocks.push({
       key: 'freeThyroid',
+      department: 'DEPARTMENT OF IMMUNO BIOCHEMISTRY',
+      units: 5,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF IMMUNO BIOCHEMISTRY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Free Thyroid Profile [Free T3, FT4, TSH]</div></td></tr>
-          {renderRow('Free T3 (FT3)', data.freeT3, 'pg/mL', '2.0-4.4')}
-          {renderRow('Free T4 (FT4)', data.freeT4, 'ng/dL', '0.93-1.7')}
-          {renderRow('TSH', data.freeTsh, 'uIU/mL', '0.4-4.5')}
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Free Thyroid Profile [Free T3, FT4, TSH]</div>
+              <div className="test-method-line">Specimen: Serum &nbsp;|&nbsp; Method: CLIA</div>
+            </td>
+          </tr>
+          {renderRow('Free T3 (FT3)', data.freeT3, 'pg/mL', '2.0-4.4', 'freeT3')}
+          {renderRow('Free T4 (FT4)', data.freeT4, 'ng/dL', '0.93-1.7', 'freeT4')}
+          {renderRow('TSH', data.freeTsh, 'uIU/mL', '0.4-4.5', 'freeTsh')}
         </>
       ),
     });
   }
 
   if (isSelected('ironPanel')) {
-    testPages.push({
+    testBlocks.push({
       key: 'ironPanel',
+      department: 'DEPARTMENT OF IMMUNO BIOCHEMISTRY',
+      units: 6,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF IMMUNO BIOCHEMISTRY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Iron Panel Basic</div></td></tr>
-          {renderRow('Iron', data.iron, 'ug/dl', '59–158')}
-          {renderRow('UIBC', data.uibc, 'ug/dL', '63 - 433')}
-          {renderRow('TIBC', data.tibc, 'ug/dL', '250 - 400')}
-          {renderRow('Transferrin Saturation', data.transferrinSat, '%', '15-55')}
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Iron Panel Basic</div>
+              <div className="test-method-line">Specimen: Serum &nbsp;|&nbsp; Method: Colorimetric / Ferrozine</div>
+            </td>
+          </tr>
+          {renderRow('Iron', data.iron, 'ug/dl', ranges.iron.ref, 'iron')}
+          {renderRow('UIBC', data.uibc, 'ug/dL', '63 - 433', 'uibc')}
+          {renderRow('TIBC', data.tibc, 'ug/dL', '250 - 400', 'tibc')}
+          {renderRow('Transferrin Saturation', data.transferrinSat, '%', '15-55', 'transferrinSat')}
         </>
       ),
     });
   }
 
   if (isSelected('kidneyPanel')) {
-    testPages.push({
+    testBlocks.push({
       key: 'kidneyPanel',
+      department: 'DEPARTMENT OF IMMUNO BIOCHEMISTRY',
+      units: 8,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF IMMUNO BIOCHEMISTRY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Kidney Panel-2</div></td></tr>
-          {renderRow('Blood Urea', data.bloodUrea, 'mg/dL', '21-40.0')}
-          {renderRow('Serum Creatinine', data.creatinine, 'mg/dL', '0.7-1.2')}
-          {renderRow('Uric Acid', data.uricAcid, 'mg/dl', '3.4 - 7.0')}
-          {renderRow('Sodium', data.sodium, 'mmol/L', '136-145')}
-          {renderRow('Potassium', data.potassium, 'mmol/L', '3.7-5.5')}
-          {renderRow('Calcium', data.calcium, 'mg/dL', '8.6-10.0')}
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Kidney Function Test (KFT / Panel-2)</div>
+              <div className="test-method-line">Specimen: Serum &nbsp;|&nbsp; Method: Enzymatic / ISE Electrolytes</div>
+            </td>
+          </tr>
+          {renderRow('Blood Urea', data.bloodUrea, 'mg/dL', '21-40.0', 'bloodUrea')}
+          {renderRow('Serum Creatinine', data.creatinine, 'mg/dL', ranges.creatinine.ref, 'creatinine')}
+          {renderRow('Uric Acid', data.uricAcid, 'mg/dl', ranges.uricAcid.ref, 'uricAcid')}
+          {renderRow('Sodium', data.sodium, 'mmol/L', '136-145', 'sodium')}
+          {renderRow('Potassium', data.potassium, 'mmol/L', '3.7-5.5', 'potassium')}
+          {renderRow('Calcium', data.calcium, 'mg/dL', '8.6-10.0', 'calcium')}
         </>
       ),
     });
   }
 
   if (isNewSelected('vitaminD')) {
-    testPages.push({
+    testBlocks.push({
       key: 'vitaminD',
+      department: 'DEPARTMENT OF IMMUNO BIOCHEMISTRY',
+      units: 4,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF IMMUNO BIOCHEMISTRY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Vitamin D (25-Hydroxy)</div></td></tr>
-          {renderRow('25-OH Vitamin D', data.vitaminD, 'ng/mL', '30-100')}
-          <tr><td colSpan="4"><div className="report-note">Interpretation: Deficient &lt; 20 ng/mL | Insufficient 20–30 ng/mL | Sufficient 30–100 ng/mL</div></td></tr>
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Vitamin D (25-Hydroxy)</div>
+              <div className="test-method-line">Specimen: Serum &nbsp;|&nbsp; Method: CLIA</div>
+            </td>
+          </tr>
+          {renderRow('25-OH Vitamin D', data.vitaminD, 'ng/mL', '30-100', 'vitaminD')}
+          <tr><td colSpan="4"><div className="report-note">Interpretation: Deficient &lt; 20 ng/mL &nbsp;|&nbsp; Insufficient: 20–30 ng/mL &nbsp;|&nbsp; Sufficient: 30–100 ng/mL</div></td></tr>
         </>
       ),
     });
   }
 
   if (isNewSelected('vitaminB12')) {
-    testPages.push({
+    testBlocks.push({
       key: 'vitaminB12',
+      department: 'DEPARTMENT OF IMMUNO BIOCHEMISTRY',
+      units: 3,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF IMMUNO BIOCHEMISTRY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Vitamin B12</div></td></tr>
-          {renderRow('Vitamin B12 (Cyanocobalamin)', data.vitaminB12, 'pg/mL', '200-900')}
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Vitamin B12</div>
+              <div className="test-method-line">Specimen: Serum &nbsp;|&nbsp; Method: CLIA</div>
+            </td>
+          </tr>
+          {renderRow('Vitamin B12 (Cyanocobalamin)', data.vitaminB12, 'pg/mL', '200-900', 'vitaminB12')}
         </>
       ),
     });
   }
 
   if (isNewSelected('troponinT')) {
-    testPages.push({
+    testBlocks.push({
       key: 'troponinT',
+      department: 'DEPARTMENT OF IMMUNO BIOCHEMISTRY',
+      units: 3,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF IMMUNO BIOCHEMISTRY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Cardiac Marker — Troponin T</div></td></tr>
-          {renderRow('Troponin T (cTnT)', data.troponinT, 'ng/mL', '< 0.014')}
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Cardiac Marker — Troponin T</div>
+              <div className="test-method-line">Specimen: Serum / EDTA Plasma &nbsp;|&nbsp; Method: Electrochemiluminescence / Rapid Assay</div>
+            </td>
+          </tr>
+          {renderRow('Troponin T (cTnT)', data.troponinT, 'ng/mL', '< 0.014', 'troponinT')}
         </>
       ),
     });
   }
 
   if (isNewSelected('troponinI')) {
-    testPages.push({
+    testBlocks.push({
       key: 'troponinI',
+      department: 'DEPARTMENT OF IMMUNO BIOCHEMISTRY',
+      units: 3,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF IMMUNO BIOCHEMISTRY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Cardiac Marker — Troponin I</div></td></tr>
-          {renderRow('Troponin I (cTnI)', data.troponinI, 'ng/mL', '< 0.04')}
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Cardiac Marker — Troponin I</div>
+              <div className="test-method-line">Specimen: Serum / EDTA Plasma &nbsp;|&nbsp; Method: FIA / Immunoassay</div>
+            </td>
+          </tr>
+          {renderRow('Troponin I (cTnI)', data.troponinI, 'ng/mL', '< 0.04', 'troponinI')}
         </>
       ),
     });
   }
 
   if (isNewSelected('lh')) {
-    testPages.push({
+    testBlocks.push({
       key: 'lh',
+      department: 'DEPARTMENT OF IMMUNO BIOCHEMISTRY',
+      units: 4,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF IMMUNO BIOCHEMISTRY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Luteinizing Hormone (LH)</div></td></tr>
-          {renderRow('LH', data.lh, 'IU/L', 'M: 1.5-9.3 | F(Follicular): 2.4-12.6')}
-          <tr><td colSpan="4"><div className="report-note">Female Ranges — Follicular: 2.4–12.6 | Mid-Cycle Peak: 14.0–95.6 | Luteal: 1.0–11.4 | Postmenopausal: 7.7–58.5 IU/L</div></td></tr>
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Luteinizing Hormone (LH)</div>
+              <div className="test-method-line">Specimen: Serum &nbsp;|&nbsp; Method: CLIA</div>
+            </td>
+          </tr>
+          {renderRow('LH', data.lh, 'IU/L', ranges.lh.ref, 'lh')}
+          <tr><td colSpan="4"><div className="report-note">Male: 1.5–9.3 &nbsp;|&nbsp; Female — Follicular: 2.4–12.6 | Mid-Cycle Peak: 14.0–95.6 | Luteal: 1.0–11.4 | Postmenopausal: 7.7–58.5 IU/L</div></td></tr>
         </>
       ),
     });
   }
 
   if (isNewSelected('fsh')) {
-    testPages.push({
+    testBlocks.push({
       key: 'fsh',
+      department: 'DEPARTMENT OF IMMUNO BIOCHEMISTRY',
+      units: 4,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF IMMUNO BIOCHEMISTRY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Follicle Stimulating Hormone (FSH)</div></td></tr>
-          {renderRow('FSH', data.fsh, 'IU/L', 'M: 1.4-18.1 | F(Follicular): 3.5-12.5')}
-          <tr><td colSpan="4"><div className="report-note">Female Ranges — Follicular: 3.5–12.5 | Mid-Cycle Peak: 4.7–21.5 | Luteal: 1.7–7.7 | Postmenopausal: 25.8–134.8 IU/L</div></td></tr>
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Follicle Stimulating Hormone (FSH)</div>
+              <div className="test-method-line">Specimen: Serum &nbsp;|&nbsp; Method: CLIA</div>
+            </td>
+          </tr>
+          {renderRow('FSH', data.fsh, 'IU/L', ranges.fsh.ref, 'fsh')}
+          <tr><td colSpan="4"><div className="report-note">Male: 1.4–18.1 &nbsp;|&nbsp; Female — Follicular: 3.5–12.5 | Mid-Cycle Peak: 4.7–21.5 | Luteal: 1.7–7.7 | Postmenopausal: 25.8–134.8 IU/L</div></td></tr>
         </>
       ),
     });
   }
 
   if (isNewSelected('prolactin')) {
-    testPages.push({
+    testBlocks.push({
       key: 'prolactin',
+      department: 'DEPARTMENT OF IMMUNO BIOCHEMISTRY',
+      units: 3,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF IMMUNO BIOCHEMISTRY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Serum Prolactin</div></td></tr>
-          {renderRow('Prolactin', data.prolactin, 'ng/mL', 'M: 2.1-17.7 | F: 2.8-29.2')}
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Serum Prolactin</div>
+              <div className="test-method-line">Specimen: Morning Fasting Serum &nbsp;|&nbsp; Method: CLIA</div>
+            </td>
+          </tr>
+          {renderRow('Prolactin', data.prolactin, 'ng/mL', ranges.prolactin.ref, 'prolactin')}
         </>
       ),
     });
   }
 
   if (isNewSelected('psa')) {
-    testPages.push({
+    testBlocks.push({
       key: 'psa',
+      department: 'DEPARTMENT OF IMMUNO BIOCHEMISTRY',
+      units: 3,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF IMMUNO BIOCHEMISTRY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Prostate Specific Antigen (PSA)</div></td></tr>
-          {renderRow('PSA (Total)', data.psa, 'ng/mL', '< 4.0')}
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Prostate Specific Antigen (PSA)</div>
+              <div className="test-method-line">Specimen: Serum &nbsp;|&nbsp; Method: CLIA</div>
+            </td>
+          </tr>
+          {renderRow('PSA (Total)', data.psa, 'ng/mL', '< 4.0', 'psa')}
         </>
       ),
     });
   }
 
   if (isNewSelected('urineRm')) {
-    testPages.push({
+    testBlocks.push({
       key: 'urineRm',
+      department: 'DEPARTMENT OF CLINICAL PATHOLOGY',
+      units: 24,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF CLINICAL PATHOLOGY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title">Urine Routine &amp; Microscopic Examination (Urine R/M)</div></td></tr>
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Urine Routine &amp; Microscopic Examination (Urine R/M)</div>
+              <div className="test-method-line">Specimen: Random / Mid-stream Urine &nbsp;|&nbsp; Method: Automated Strip &amp; Manual Microscopy</div>
+            </td>
+          </tr>
 
           <tr><td colSpan="4"><div className="test-group-subtitle">PHYSICAL EXAMINATION</div></td></tr>
           {renderRow('Colour', data.urineColour, '-', 'Pale Yellow - Amber')}
@@ -439,12 +591,18 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
   }
 
   if (isNewSelected('urineCulture')) {
-    testPages.push({
+    testBlocks.push({
       key: 'urineCulture',
+      department: 'DEPARTMENT OF MICROBIOLOGY',
+      units: 9,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF MICROBIOLOGY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title">Urine Culture &amp; Sensitivity (Urine C/S)</div></td></tr>
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Urine Culture &amp; Sensitivity (Urine C/S)</div>
+              <div className="test-method-line">Method: Semi-Quantitative Loop Inoculation on CLED / Blood Agar (37°C)</div>
+            </td>
+          </tr>
           {renderRow('Specimen', data.urineCultureSpecimen, '-', 'Mid-stream Urine')}
           {renderRow('Culture Result / Growth', data.urineCultureGrowth, '-', 'No Growth after 48 hrs')}
           {data.urineCultureOrganism && renderRow('Organism Isolated', data.urineCultureOrganism, '-', '-')}
@@ -458,12 +616,18 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
   }
 
   if (isNewSelected('mpCard')) {
-    testPages.push({
+    testBlocks.push({
       key: 'mpCard',
+      department: 'DEPARTMENT OF SEROLOGY & IMMUNOLOGY',
+      units: 4,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF SEROLOGY &amp; IMMUNOLOGY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Malaria Parasite (MP) Rapid Card Test</div></td></tr>
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Malaria Parasite (MP) Rapid Card Test</div>
+              <div className="test-method-line">Specimen: EDTA Whole Blood &nbsp;|&nbsp; Method: Immunochromatographic Assay (ICT)</div>
+            </td>
+          </tr>
           {renderRow('Plasmodium falciparum (Pf)', data.mpPf, '-', 'Negative')}
           {renderRow('Plasmodium vivax (Pv)', data.mpPv, '-', 'Negative')}
         </>
@@ -472,12 +636,18 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
   }
 
   if (isNewSelected('typhoid')) {
-    testPages.push({
+    testBlocks.push({
       key: 'typhoid',
+      department: 'DEPARTMENT OF SEROLOGY & IMMUNOLOGY',
+      units: 8,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF SEROLOGY &amp; IMMUNOLOGY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Typhoid Test (Widal / Typhidot)</div></td></tr>
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Typhoid Test (Widal / Typhidot)</div>
+              <div className="test-method-line">Specimen: Serum &nbsp;|&nbsp; Method: Slide / Tube Agglutination</div>
+            </td>
+          </tr>
           {renderRow('Salmonella typhi "O"', data.widalO, 'Titre', '< 1:80')}
           {renderRow('Salmonella typhi "H"', data.widalH, 'Titre', '< 1:80')}
           {renderRow('Salmonella paratyphi "AH"', data.widalAh, 'Titre', '< 1:80')}
@@ -491,12 +661,18 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
   }
 
   if (isNewSelected('dengue')) {
-    testPages.push({
+    testBlocks.push({
       key: 'dengue',
+      department: 'DEPARTMENT OF SEROLOGY & IMMUNOLOGY',
+      units: 5,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF SEROLOGY &amp; IMMUNOLOGY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Dengue Serology Panel</div></td></tr>
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Dengue Serology Panel</div>
+              <div className="test-method-line">Specimen: Serum &nbsp;|&nbsp; Method: Rapid Immunochromatography / ELISA</div>
+            </td>
+          </tr>
           {renderRow('Dengue NS1 Antigen', data.dengueNs1, '-', 'Negative')}
           {renderRow('Dengue IgM Antibody', data.dengueIgm, '-', 'Negative')}
           {renderRow('Dengue IgG Antibody', data.dengueIgg, '-', 'Negative')}
@@ -506,12 +682,18 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
   }
 
   if (isNewSelected('viralMarker')) {
-    testPages.push({
+    testBlocks.push({
       key: 'viralMarker',
+      department: 'DEPARTMENT OF SEROLOGY & IMMUNOLOGY',
+      units: 6,
       content: (
         <>
-          <tr><td colSpan="4"><div className="department-title">DEPARTMENT OF SEROLOGY &amp; IMMUNOLOGY</div></td></tr>
-          <tr><td colSpan="4"><div className="test-group-title mt-2">Viral Marker Screening (HIV, HCV, HBsAg)</div></td></tr>
+          <tr>
+            <td colSpan="4">
+              <div className="test-group-title">Viral Marker Screening (HIV, HCV, HBsAg)</div>
+              <div className="test-method-line">Specimen: Serum / Plasma &nbsp;|&nbsp; Method: Rapid Screening / ELISA</div>
+            </td>
+          </tr>
           {renderRow('HIV I & II (Antibodies / Ag)', data.hiv, '-', 'Non-Reactive')}
           {renderRow('Anti-HCV (Hepatitis C)', data.hcv, '-', 'Non-Reactive')}
           {renderRow('HBsAg (Hepatitis B Surface Ag)', data.hbsag, '-', 'Non-Reactive')}
@@ -519,6 +701,44 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
         </>
       ),
     });
+  }
+
+  // Smart Department-Wise Paging (fewer pages, no split tests, no blank overflow)
+  const maxUnitsPerPage = Math.max(
+    14,
+    Math.round(24 - (margins.topIn - 1.2) * 3 - (margins.bottomIn - 0.5) * 3)
+  );
+
+  const testPages = [];
+  if (!compactMode) {
+    for (const block of testBlocks) {
+      testPages.push({
+        key: block.key,
+        department: block.department,
+        blocks: [block],
+      });
+    }
+  } else {
+    let currentPage = null;
+    for (const block of testBlocks) {
+      if (
+        !currentPage ||
+        currentPage.department !== block.department ||
+        currentPage.units + block.units > maxUnitsPerPage
+      ) {
+        currentPage = {
+          key: block.key,
+          department: block.department,
+          units: block.units,
+          blocks: [block],
+        };
+        testPages.push(currentPage);
+      } else {
+        currentPage.key += `+${block.key}`;
+        currentPage.units += block.units;
+        currentPage.blocks.push(block);
+      }
+    }
   }
 
   return (
@@ -533,7 +753,7 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
             <>
               {onBackHome && (
                 <button type="button" className="btn btn-secondary" onClick={onBackHome}>
-                  &larr; Home
+                  &larr; Dashboard
                 </button>
               )}
               <button type="button" className="btn btn-secondary" onClick={onBack}>
@@ -544,20 +764,76 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
         </div>
         <div className="preview-toolbar-right">
           {!isPublicView && (
-            <button type="button" className="btn btn-secondary" onClick={handleCopyQrLink}>
-              {copied ? 'QR Link Copied!' : 'Copy QR Link'}
-            </button>
+            <>
+              <a
+                href={whatsappReportUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-whatsapp"
+              >
+                Send on WhatsApp
+              </a>
+              <button type="button" className="btn btn-secondary" onClick={handleCopyReportLink}>
+                {copied ? 'Link Copied!' : 'Copy Report Link'}
+              </button>
+            </>
           )}
           {isPublicView && onStaffLogin && (
             <button type="button" className="btn btn-secondary" onClick={onStaffLogin}>
-              Lab Portal Login
+              Open Home Page
             </button>
           )}
           <button type="button" className="btn btn-primary" onClick={handlePrint}>
-            Print / Save as PDF
+            Print / Save as PDF ({testPages.length} {testPages.length === 1 ? 'Page' : 'Pages'})
           </button>
         </div>
       </div>
+
+      {!isPublicView && (
+        <div className="no-print letterhead-controls-bar">
+          <div className="margin-inputs-row">
+            <span><strong>Letterhead Spacing (in):</strong></span>
+            <label className="margin-control-item">
+              Top:
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                max="3.5"
+                value={margins.topIn}
+                onChange={(e) => updateMargin('topIn', e.target.value)}
+              />
+            </label>
+            <label className="margin-control-item">
+              Bottom:
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                max="3.5"
+                value={margins.bottomIn}
+                onChange={(e) => updateMargin('bottomIn', e.target.value)}
+              />
+            </label>
+          </div>
+          <div className="layout-mode-group">
+            <button
+              type="button"
+              className={`layout-mode-btn ${compactMode ? 'active' : ''}`}
+              onClick={() => setCompactMode(true)}
+            >
+              Smart Compact ({testPages.length}p)
+            </button>
+            <button
+              type="button"
+              className={`layout-mode-btn ${!compactMode ? 'active' : ''}`}
+              onClick={() => setCompactMode(false)}
+            >
+              1 Test / Page
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="report-sheets-stack">
         {testPages.map((pageSection, index) => {
@@ -572,25 +848,25 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
                 <thead style={{ display: 'table-header-group' }}>
                   <tr>
                     <th colSpan="4" style={{ padding: 0, fontWeight: 'normal' }}>
-                      <div style={{ height: '1.2in' }} className="print-only"></div>
+                      <div style={{ height: `${margins.topIn}in` }} className="print-only"></div>
                       <div className="patient-info-box">
                         <table style={{ width: '100%', fontSize: 'inherit', borderCollapse: 'collapse', borderSpacing: 0 }}>
                           <tbody>
                             <tr>
                               <td style={{ padding: '4px 0', width: '50%', textAlign: 'left' }}><strong>Patient Name:</strong> {data.patientName || '-'}</td>
-                              <td style={{ padding: '4px 0', width: '50%', textAlign: 'left' }}><strong>Reg Date:</strong> {data.regDate || '-'}</td>
+                              <td style={{ padding: '4px 0', width: '50%', textAlign: 'left' }}><strong>Reg Date:</strong> {formatDateDMY(data.regDate)}</td>
                             </tr>
                             <tr>
                               <td style={{ padding: '4px 0', textAlign: 'left' }}><strong>Age/Gender:</strong> {data.ageGender || '-'}</td>
-                              <td style={{ padding: '4px 0', textAlign: 'left' }}><strong>Sample Coll. Date:</strong> {data.sampleCollDate || '-'}</td>
+                              <td style={{ padding: '4px 0', textAlign: 'left' }}><strong>Sample Coll. Date:</strong> {formatDateDMY(data.sampleCollDate)}</td>
                             </tr>
                             <tr>
                               <td style={{ padding: '4px 0', textAlign: 'left' }}><strong>Referred By:</strong> {data.referedBy || '-'}</td>
-                              <td style={{ padding: '4px 0', textAlign: 'left' }}><strong>Sample Rec. Date:</strong> {data.sampleRecDate || '-'}</td>
+                              <td style={{ padding: '4px 0', textAlign: 'left' }}><strong>Sample Rec. Date:</strong> {formatDateDMY(data.sampleRecDate)}</td>
                             </tr>
                             <tr>
                               <td style={{ padding: '4px 0', textAlign: 'left' }}><strong>Barcode No:</strong> {data.barcodeNo || '-'}</td>
-                              <td style={{ padding: '4px 0', textAlign: 'left' }}><strong>Report Date:</strong> {data.reportDate || '-'}</td>
+                              <td style={{ padding: '4px 0', textAlign: 'left' }}><strong>Report Date:</strong> {formatDateDMY(data.reportDate)}</td>
                             </tr>
                             <tr>
                               <td style={{ padding: '4px 0', textAlign: 'left' }}><strong>Lab No:</strong> {data.labNo || '-'}</td>
@@ -602,24 +878,36 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
                     </th>
                   </tr>
                   <tr className="results-header">
-                    <th className="col-test" style={{ textAlign: 'left', borderTop: '1px solid black', borderBottom: '1px solid black', padding: '8px 0' }}>Test Name</th>
-                    <th className="col-result" style={{ textAlign: 'left', borderTop: '1px solid black', borderBottom: '1px solid black', padding: '8px 0' }}>Result</th>
-                    <th className="col-unit" style={{ textAlign: 'left', borderTop: '1px solid black', borderBottom: '1px solid black', padding: '8px 0' }}>Unit</th>
-                    <th className="col-ref" style={{ textAlign: 'left', borderTop: '1px solid black', borderBottom: '1px solid black', padding: '8px 0' }}>Bio. Ref. Range</th>
+                    <th className="col-test" style={{ textAlign: 'left', borderTop: '1.25px solid black', borderBottom: '1.25px solid black', padding: '7px 0' }}>Test Name</th>
+                    <th className="col-result" style={{ textAlign: 'left', borderTop: '1.25px solid black', borderBottom: '1.25px solid black', padding: '7px 0' }}>Result</th>
+                    <th className="col-unit" style={{ textAlign: 'left', borderTop: '1.25px solid black', borderBottom: '1.25px solid black', padding: '7px 0' }}>Unit</th>
+                    <th className="col-ref" style={{ textAlign: 'left', borderTop: '1.25px solid black', borderBottom: '1.25px solid black', padding: '7px 0' }}>Bio. Ref. Range</th>
                   </tr>
                 </thead>
 
                 <tbody style={{ display: 'table-row-group' }}>
-                  {pageSection.content}
+                  <tr>
+                    <td colSpan="4">
+                      <div className="department-title">{pageSection.department}</div>
+                    </td>
+                  </tr>
+
+                  {pageSection.blocks.map((block, bIdx) => (
+                    <Fragment key={block.key}>
+                      {bIdx > 0 && (
+                        <tr>
+                          <td colSpan="4" style={{ height: '10px' }}></td>
+                        </tr>
+                      )}
+                      {block.content}
+                    </Fragment>
+                  ))}
 
                   {isLastPage && (
-                    <tr>
-                      <td colSpan="4" style={{ paddingTop: '10px' }}>
-                        <div className="report-qr-section">
+                    <tr className="report-end-row">
+                      <td colSpan="4" style={{ paddingTop: '4px' }}>
+                        <div className="report-end-section">
                           <div className="report-end-marker">*** END OF REPORT ***</div>
-                          <div className="report-qr-box">
-                            <QRCodeSVG value={qrUrl} size={96} level="M" includeMargin={false} />
-                          </div>
                         </div>
                       </td>
                     </tr>
@@ -628,7 +916,7 @@ function ReportPreview({ data, onBack, onBackHome, isPublicView = false, onStaff
 
                 <tfoot style={{ display: 'table-footer-group' }}>
                   <tr>
-                    <td colSpan="4" style={{ height: '0.5in' }}></td>
+                    <td colSpan="4" style={{ height: `${margins.bottomIn}in` }}></td>
                   </tr>
                 </tfoot>
               </table>

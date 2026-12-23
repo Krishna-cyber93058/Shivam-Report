@@ -1,5 +1,8 @@
+import { SEED_REPORTS } from '../data/seedReports.js';
+
 const STORAGE_KEY = 'accuprobe_reports_v1';
-const MAX_HISTORY_ITEMS = 50;
+const MAX_HISTORY_ITEMS = 100;
+export const MAX_QR_URL_LENGTH = 1800;
 
 const PATIENT_KEYS = [
   'reportId',
@@ -12,7 +15,66 @@ const PATIENT_KEYS = [
   'sampleRecDate',
   'sampleCollDate',
   'regDate',
+  'gender',
+  'patientPhone',
 ];
+
+const TEST_FIELD_GROUPS = {
+  haematology: [
+    'haemoglobin', 'tlc', 'rbc', 'hct', 'mcv', 'mch', 'mchc',
+    'polymorphs', 'lymphocytes', 'eosinophils', 'monocytes', 'basophils',
+    'absNeutrophil', 'absLymphocyte', 'absEosinophil', 'absMonocyte', 'absBasophil',
+    'plateletCount', 'mpv', 'pdw', 'pct', 'rdwCv', 'rdwSd',
+    'mentzerIndex', 'rdwi', 'greenKingIndex', 'nlr', 'lmr', 'plr',
+  ],
+  hba1c: ['hba1c', 'averageGlucose'],
+  fastingSugar: ['fastingSugar', 'sugarPp'],
+  randomSugar: ['sugarRandom'],
+  lipidProfile: [
+    'cholesterol', 'triglyceride', 'hdl', 'ldl', 'vldl',
+    'ldlHdlRatio', 'hdlLdlRatio', 'cholHdlRatio', 'nonHdlCholesterol',
+  ],
+  liverPanel: [
+    'totalBilirubin', 'directBilirubin', 'indirectBilirubin',
+    'sgot', 'sgpt', 'alkPhosphatase', 'tProtein', 'albumin', 'globulin',
+    'agRatio', 'gammaGt', 'sgotSgptRatio',
+  ],
+  thyroid: ['t3', 't4', 'tsh'],
+  tshOnly: ['tsh'],
+  freeThyroid: ['freeT3', 'freeT4', 'freeTsh'],
+  ironPanel: ['iron', 'tibc', 'uibc', 'transferrinSat'],
+  kidneyPanel: [
+    'bloodUrea', 'creatinine', 'uricAcid', 'sodium', 'potassium', 'chloride',
+    'calcium', 'phosphorus', 'bun', 'bunCreatinineRatio', 'ureaCreatinineRatio', 'egfr',
+  ],
+  vitaminD: ['vitaminD'],
+  vitaminB12: ['vitaminB12'],
+  troponinT: ['troponinT'],
+  troponinI: ['troponinI'],
+  lh: ['lh'],
+  fsh: ['fsh'],
+  prolactin: ['prolactin'],
+  psa: ['psa'],
+  urineRm: [
+    'urineColour', 'urineAppearance', 'urineSpGravity', 'urinePh',
+    'urineProtein', 'urineGlucose', 'urineKetone', 'urineBlood',
+    'urineBilirubin', 'urineUrobilinogen', 'urineNitrite', 'urineLeukocyte',
+    'urinePusCells', 'urineRbc', 'urineEpithelial',
+    'urineCasts', 'urineCrystals', 'urineBacteria',
+  ],
+  urineCulture: [
+    'urineCultureSpecimen', 'urineCultureGrowth', 'urineCultureOrganism',
+    'urineCultureColonyCount', 'urineCultureSensitive', 'urineCultureResistant',
+    'urineCultureIntermediate',
+  ],
+  mpCard: ['mpPf', 'mpPv'],
+  typhoid: ['widalO', 'widalH', 'widalAh', 'widalBh', 'typhidotIgm', 'typhidotIgg'],
+  dengue: ['dengueNs1', 'dengueIgm', 'dengueIgg'],
+  viralMarker: ['hiv', 'hcv', 'hbsag'],
+};
+
+const ALL_TEST_KEYS = Object.keys(TEST_FIELD_GROUPS);
+const ALL_VALUE_KEYS = Array.from(new Set(Object.values(TEST_FIELD_GROUPS).flat()));
 
 function bytesToBase64Url(bytes) {
   let binary = '';
@@ -33,31 +95,89 @@ function base64UrlToBytes(str) {
   return bytes;
 }
 
+function getAllowedFieldKeys(selectedTests) {
+  if (!selectedTests) {
+    return new Set(ALL_VALUE_KEYS);
+  }
+  const allowed = new Set();
+  for (const [testKey, fields] of Object.entries(TEST_FIELD_GROUPS)) {
+    if (selectedTests[testKey]) {
+      for (const field of fields) {
+        allowed.add(field);
+      }
+    }
+  }
+  return allowed;
+}
+
+// Compact v2 payload: encodes only selected tests' fields and maps keys to short base-36 indices
 function compactReportPayload(data) {
-  const patient = {};
-  for (const key of PATIENT_KEYS) {
-    if (data[key] !== undefined && data[key] !== null && data[key] !== '') {
-      patient[key] = data[key];
+  const patient = [];
+  for (let i = 0; i < PATIENT_KEYS.length; i += 1) {
+    const val = data[PATIENT_KEYS[i]];
+    patient.push(val !== undefined && val !== null ? String(val) : '');
+  }
+
+  const selectedIndices = [];
+  if (data.selectedTests) {
+    for (let i = 0; i < ALL_TEST_KEYS.length; i += 1) {
+      if (data.selectedTests[ALL_TEST_KEYS[i]]) {
+        selectedIndices.push(i);
+      }
     }
   }
 
-  const selected = data.selectedTests
-    ? Object.keys(data.selectedTests).filter((k) => Boolean(data.selectedTests[k]))
-    : [];
-
+  const allowedFields = getAllowedFieldKeys(data.selectedTests);
   const values = {};
-  for (const [key, val] of Object.entries(data)) {
-    if (key === 'selectedTests' || PATIENT_KEYS.includes(key) || key === 'savedAt') continue;
+  for (let i = 0; i < ALL_VALUE_KEYS.length; i += 1) {
+    const key = ALL_VALUE_KEYS[i];
+    if (!allowedFields.has(key)) continue;
+    const val = data[key];
     if (val !== undefined && val !== null && val !== '') {
-      values[key] = val;
+      values[i.toString(36)] = val;
     }
   }
 
-  return { p: patient, s: selected, v: values };
+  return { v2: 1, p: patient, s: selectedIndices, d: values };
 }
 
 function expandReportPayload(payload) {
   if (!payload || typeof payload !== 'object') return null;
+
+  // Compact v2 format
+  if (payload.v2 === 1 && Array.isArray(payload.p)) {
+    const patientObj = {};
+    for (let i = 0; i < PATIENT_KEYS.length; i += 1) {
+      if (payload.p[i]) {
+        patientObj[PATIENT_KEYS[i]] = payload.p[i];
+      }
+    }
+
+    const selectedTests = {};
+    if (Array.isArray(payload.s)) {
+      for (const idx of payload.s) {
+        const key = ALL_TEST_KEYS[idx];
+        if (key) selectedTests[key] = true;
+      }
+    }
+
+    const valuesObj = {};
+    if (payload.d && typeof payload.d === 'object') {
+      for (const [shortIdx, val] of Object.entries(payload.d)) {
+        const idx = parseInt(shortIdx, 36);
+        const key = ALL_VALUE_KEYS[idx];
+        if (key) valuesObj[key] = val;
+      }
+    }
+
+    return {
+      ...patientObj,
+      ...valuesObj,
+      selectedTests,
+    };
+  }
+
+  // Legacy v1 format compatibility
   const selectedTests = {};
   if (Array.isArray(payload.s)) {
     for (const key of payload.s) {
@@ -117,15 +237,24 @@ export async function decodeReportParam(param) {
   }
 }
 
+/**
+ * Always returns a QR-safe URL <= MAX_QR_URL_LENGTH so QRCodeSVG never throws RangeError: Data too long.
+ * Falls back to short ?id=<reportId> (backed by Express API & localStorage) when inline payload is large.
+ */
 export function buildReportQrUrl(encodedParam, reportId) {
-  const baseUrl = `${window.location.origin}${window.location.pathname}`;
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+  const baseUrl = `${origin}${pathname}`;
+  const shortIdUrl = reportId ? `${baseUrl}?id=${encodeURIComponent(reportId)}` : baseUrl;
+
   if (encodedParam) {
-    return `${baseUrl}?r=${encodedParam}`;
+    const inlineUrl = `${baseUrl}?r=${encodedParam}`;
+    if (inlineUrl.length <= MAX_QR_URL_LENGTH) {
+      return inlineUrl;
+    }
   }
-  if (reportId) {
-    return `${baseUrl}?id=${encodeURIComponent(reportId)}`;
-  }
-  return baseUrl;
+
+  return shortIdUrl;
 }
 
 export function ensureReportId(data) {
@@ -135,14 +264,29 @@ export function ensureReportId(data) {
   return `ACP-${timePart}${randomPart}`;
 }
 
+function mergeSeedWithLocal(localList) {
+  const existingIds = new Set(localList.map((item) => item.reportId));
+  const missingSeeds = SEED_REPORTS.filter((seed) => !existingIds.has(seed.reportId));
+  if (missingSeeds.length === 0) return localList;
+  return [...localList, ...missingSeeds];
+}
+
 export function getReportHistory() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
+    if (!raw) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(SEED_REPORTS));
+      return [...SEED_REPORTS];
+    }
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    const list = Array.isArray(parsed) ? parsed : [];
+    const merged = mergeSeedWithLocal(list);
+    if (merged.length !== list.length) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+    }
+    return merged;
   } catch {
-    return [];
+    return [...SEED_REPORTS];
   }
 }
 
@@ -176,4 +320,81 @@ export function deleteReportFromHistory(reportId) {
   } catch {
     return [];
   }
+}
+
+// ==================== BACKEND API SYNC HELPERS ====================
+
+export async function fetchReportsWithFallback() {
+  try {
+    const res = await fetch('/api/reports');
+    if (res.ok) {
+      const serverReports = await res.json();
+      if (Array.isArray(serverReports)) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(serverReports.slice(0, MAX_HISTORY_ITEMS)));
+        } catch {
+          // ignore storage quota errors
+        }
+        return serverReports;
+      }
+    }
+  } catch {
+    // Backend unavailable, fall back to localStorage + seed
+  }
+  return getReportHistory();
+}
+
+export async function saveReportWithBackend(data) {
+  const localSaved = saveReportToHistory(data);
+  try {
+    const res = await fetch('/api/reports', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(localSaved),
+    });
+    if (res.ok) {
+      const serverSaved = await res.json();
+      saveReportToHistory(serverSaved);
+      return serverSaved;
+    }
+  } catch {
+    // Backend unavailable, localStorage copy still works
+  }
+  return localSaved;
+}
+
+export async function fetchReportByIdWithFallback(reportId) {
+  if (!reportId) return null;
+  try {
+    const res = await fetch(`/api/reports/${encodeURIComponent(reportId)}`);
+    if (res.ok) {
+      return await res.json();
+    }
+  } catch {
+    // Backend unavailable
+  }
+  return getReportById(reportId);
+}
+
+export async function deleteReportWithBackend(reportId) {
+  const localUpdated = deleteReportFromHistory(reportId);
+  try {
+    const res = await fetch(`/api/reports/${encodeURIComponent(reportId)}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      const payload = await res.json();
+      if (Array.isArray(payload.reports)) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(payload.reports.slice(0, MAX_HISTORY_ITEMS)));
+        } catch {
+          // ignore
+        }
+        return payload.reports;
+      }
+    }
+  } catch {
+    // Backend unavailable
+  }
+  return localUpdated;
 }

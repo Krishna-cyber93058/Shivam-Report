@@ -2,18 +2,22 @@ import { useEffect, useState } from 'react';
 import Login from './components/Login';
 import Otp from './components/Otp';
 import Home from './components/Home';
+import Dashboard from './components/Dashboard';
 import ReportForm from './components/ReportForm';
 import ReportPreview from './components/ReportPreview';
 import {
   decodeReportParam,
-  deleteReportFromHistory,
-  getReportById,
+  deleteReportWithBackend,
+  fetchReportByIdWithFallback,
+  fetchReportsWithFallback,
   getReportHistory,
-  saveReportToHistory,
+  saveReportWithBackend,
 } from './utils/reportSharing';
 
 function App() {
-  const [authState, setAuthState] = useState('login'); // 'login', 'otp', 'home', 'form', 'preview'
+  const [authState, setAuthState] = useState('home'); // 'home', 'login', 'otp', 'form', 'preview'
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [pendingTests, setPendingTests] = useState(null);
   const [reportData, setReportData] = useState(null);
   const [formKey, setFormKey] = useState(0);
   const [reports, setReports] = useState(() => getReportHistory());
@@ -24,6 +28,18 @@ function App() {
     return Boolean(params.get('r') || params.get('id'));
   });
   const [publicError, setPublicError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchReportsWithFallback().then((list) => {
+      if (active && Array.isArray(list)) {
+        setReports(list);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -41,7 +57,7 @@ function App() {
       if (encodedParam) {
         decoded = await decodeReportParam(encodedParam);
       } else if (idParam) {
-        decoded = getReportById(idParam);
+        decoded = await fetchReportByIdWithFallback(idParam);
       }
 
       if (!cancelled) {
@@ -62,25 +78,65 @@ function App() {
     };
   }, []);
 
-  const handleLogin = () => setAuthState('otp');
-  const handleOtpVerify = () => {
-    setReports(getReportHistory());
-    setAuthState('home');
+  const refreshReports = async () => {
+    const list = await fetchReportsWithFallback();
+    setReports(list);
   };
-  const handleBackToLogin = () => setAuthState('login');
 
-  const handleLogout = () => {
-    setReportData(null);
+  const handleOpenLogin = () => {
+    setPendingTests(null);
     setAuthState('login');
   };
 
+  const handleLogin = () => setAuthState('otp');
+
+  const handleOtpVerify = () => {
+    setIsAuthenticated(true);
+    refreshReports();
+    if (pendingTests !== null) {
+      if (pendingTests.length > 0) {
+        const selectedTests = {};
+        for (const key of pendingTests) {
+          selectedTests[key] = true;
+        }
+        setReportData({ selectedTests });
+      } else {
+        setReportData(null);
+      }
+      setPendingTests(null);
+      setFormKey((k) => k + 1);
+      setAuthState('form');
+    } else {
+      setAuthState('dashboard');
+    }
+  };
+
+  const handleBackToLogin = () => setAuthState('login');
+
+  const handleLogout = () => {
+    setIsAuthenticated(false);
+    setPendingTests(null);
+    setReportData(null);
+    setAuthState('home');
+  };
+
   const handleStartNewReport = () => {
+    if (!isAuthenticated) {
+      setPendingTests([]);
+      setAuthState('login');
+      return;
+    }
     setReportData(null);
     setFormKey((k) => k + 1);
     setAuthState('form');
   };
 
   const handleStartWithTests = (testKeys) => {
+    if (!isAuthenticated) {
+      setPendingTests(testKeys);
+      setAuthState('login');
+      return;
+    }
     const selectedTests = {};
     for (const key of testKeys) {
       selectedTests[key] = true;
@@ -101,14 +157,14 @@ function App() {
     setAuthState('form');
   };
 
-  const handleDeleteSavedReport = (reportId) => {
-    const updated = deleteReportFromHistory(reportId);
+  const handleDeleteSavedReport = async (reportId) => {
+    const updated = await deleteReportWithBackend(reportId);
     setReports(updated);
   };
 
-  const handleGeneratePdf = (data) => {
-    const saved = saveReportToHistory(data);
-    setReports(getReportHistory());
+  const handleGeneratePdf = async (data) => {
+    const saved = await saveReportWithBackend(data);
+    await refreshReports();
     setReportData(saved);
     setAuthState('preview');
   };
@@ -119,16 +175,27 @@ function App() {
   };
 
   const handleBackToHome = () => {
-    setReports(getReportHistory());
-    setAuthState('home');
+    setPendingTests(null);
+    setAuthState(isAuthenticated ? 'dashboard' : 'home');
+    refreshReports();
   };
 
-  const handleExitPublicToLogin = () => {
+  const handleOpenReportById = async (reportId) => {
+    const found = await fetchReportByIdWithFallback(reportId);
+    if (found) {
+      setPublicReport(found);
+      setPublicError(false);
+      return true;
+    }
+    return false;
+  };
+
+  const handleExitPublicToHome = () => {
     window.history.replaceState({}, '', window.location.pathname);
     setPublicReport(null);
     setPublicError(false);
     setPublicLoading(false);
-    setAuthState('login');
+    setAuthState('home');
   };
 
   if (publicLoading) {
@@ -153,8 +220,8 @@ function App() {
             <p className="text-muted mb-4">
               This QR link could not be decoded or the report is unavailable.
             </p>
-            <button type="button" className="btn btn-primary btn-block" onClick={handleExitPublicToLogin}>
-              Open Lab Login Portal
+            <button type="button" className="btn btn-primary btn-block" onClick={handleExitPublicToHome}>
+              Open Home Page
             </button>
           </div>
         </div>
@@ -168,13 +235,17 @@ function App() {
         <ReportPreview
           data={publicReport}
           isPublicView={true}
-          onStaffLogin={handleExitPublicToLogin}
+          onStaffLogin={handleExitPublicToHome}
         />
       </div>
     );
   }
 
-  const showNavbar = authState === 'home' || authState === 'form' || authState === 'preview';
+  const showNavbar =
+    authState === 'home' ||
+    authState === 'dashboard' ||
+    authState === 'form' ||
+    authState === 'preview';
 
   return (
     <div className="App">
@@ -190,43 +261,84 @@ function App() {
                 </svg>
               </div>
               <div className="app-brand-text">
-                <span className="app-brand-name">Accuprobe Diagnostics</span>
-                <span className="app-brand-sub">Pathology Report System</span>
+                <span className="app-brand-name">Lab Management System</span>
+                <span className="app-brand-sub">Diagnostic Report Portal</span>
               </div>
             </button>
 
             <div className="app-nav-actions">
+              {authState === 'home' && !isAuthenticated && (
+                <>
+                  <a href="#about" className="btn btn-secondary nav-pill-btn nav-link-desktop">
+                    About
+                  </a>
+                  <a href="#plans" className="btn btn-secondary nav-pill-btn nav-link-desktop">
+                    Plans &amp; Offers
+                  </a>
+                  <a href="#contact" className="btn btn-secondary nav-pill-btn nav-link-desktop">
+                    Contact
+                  </a>
+                </>
+              )}
               <button
                 type="button"
-                className={`btn nav-pill-btn ${authState === 'home' ? 'btn-primary' : 'btn-secondary'}`}
+                className={`btn nav-pill-btn ${
+                  authState === 'home' || authState === 'dashboard' ? 'btn-primary' : 'btn-secondary'
+                }`}
                 onClick={handleBackToHome}
               >
-                Home
+                {isAuthenticated ? 'Dashboard' : 'Home'}
               </button>
-              <button
-                type="button"
-                className={`btn nav-pill-btn ${authState === 'form' ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={handleStartNewReport}
-              >
-                + New Report
-              </button>
-              <button
-                type="button"
-                className="btn btn-outline-danger nav-pill-btn"
-                onClick={handleLogout}
-              >
-                Logout
-              </button>
+              {isAuthenticated ? (
+                <>
+                  <button
+                    type="button"
+                    className={`btn nav-pill-btn ${authState === 'form' ? 'btn-primary' : 'btn-secondary'}`}
+                    onClick={handleStartNewReport}
+                  >
+                    + New Report
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline-danger nav-pill-btn"
+                    onClick={handleLogout}
+                  >
+                    Logout
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary nav-pill-btn"
+                  onClick={handleOpenLogin}
+                >
+                  Staff Login
+                </button>
+              )}
             </div>
           </div>
         </header>
       )}
 
-      {authState === 'login' && <Login onLogin={handleLogin} />}
+      {authState === 'login' && <Login onLogin={handleLogin} onBackHome={handleBackToHome} />}
       {authState === 'otp' && <Otp onVerify={handleOtpVerify} onBack={handleBackToLogin} />}
 
-      {authState === 'home' && (
+      {authState === 'home' && !isAuthenticated && (
         <Home
+          isAuthenticated={false}
+          reports={reports}
+          onRequireLogin={handleOpenLogin}
+          onOpenReportById={handleOpenReportById}
+          onStartNewReport={handleStartNewReport}
+          onStartWithTests={handleStartWithTests}
+          onOpenReport={handleOpenSavedReport}
+          onEditReport={handleEditSavedReport}
+          onDeleteReport={handleDeleteSavedReport}
+        />
+      )}
+
+      {authState === 'dashboard' && isAuthenticated && (
+        <Dashboard
           reports={reports}
           onStartNewReport={handleStartNewReport}
           onStartWithTests={handleStartWithTests}
@@ -236,7 +348,7 @@ function App() {
         />
       )}
 
-      {authState === 'form' && (
+      {authState === 'form' && isAuthenticated && (
         <div className="no-print">
           <ReportForm
             key={formKey}
@@ -247,7 +359,7 @@ function App() {
         </div>
       )}
 
-      {authState === 'preview' && reportData && (
+      {authState === 'preview' && isAuthenticated && reportData && (
         <ReportPreview
           data={reportData}
           onBack={handleBackToForm}
